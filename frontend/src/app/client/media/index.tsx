@@ -144,11 +144,6 @@ export default function ClientMediaPage() {
                         <View className="p-5 flex-row justify-between items-start">
                           <View className="flex-1 pr-4">
                             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="font-bold text-gray-800 text-lg mb-1">{photo.caption || 'Site Progress'}</Text>
-                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-sm">Visual analysis available for client review.</Text>
-                          </View>
-                          <View className="bg-gray-50 px-3 py-2 rounded-lg border border-gray-100 items-center justify-center">
-                            <Ionicons name="analytics-outline" size={20} color="#6B7280" />
-                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-[10px] font-bold mt-1">ANALYZE</Text>
                           </View>
                         </View>
                       </View>
