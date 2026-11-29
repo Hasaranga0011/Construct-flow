@@ -139,7 +139,7 @@ function load(relativePath, globals = {}) {
   const procurement = load('../src/utils/procurement.ts', { require: () => workflow });
   const valid = { projectId: 'p', supplierId: 's', material: 'm', quantity: '2', unitPrice: '0', expectedDate: '2030-02-28', unit: 'bags' };
   assert.equal(procurement.validatePurchaseOrder(valid), '');
-  for (const changed of [{ quantity: '-1' }, { quantity: 'Infinity' }, { unitPrice: '' }, { unitPrice: '-1' }, { expectedDate: '2030-02-30' }, { supplierId: '' }, { unit: ' ' }]) assert(procurement.validatePurchaseOrder({ ...valid, ...changed }));
+  for (const changed of [{ quantity: '-1' }, { quantity: 'Infinity' }, { unitPrice: '' }, { unitPrice: '-1' }, { expectedDate: '2030-02-30' }, { expectedDate: '2020-01-01' }, { supplierId: '' }, { unit: ' ' }]) assert(procurement.validatePurchaseOrder({ ...valid, ...changed }));
   const submissions = [];
   let resolve, reject;
   const { useOrderSubmission } = load('../src/hooks/useOrderSubmission.ts', { require: name => {

@@ -3,6 +3,8 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { orderItemLabel } from '../../utils/procurement';
+import { withMaterialNames } from '../../utils/materialNames';
 
 const DeliveryRow = ({ title, project, time }: { title: string, project: string, time: string }) => {
   return (
@@ -61,7 +63,7 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         let query = supabase
           .from('purchase_orders')
           .select(`
-            id, items, status,
+            id, items, status, material_id,
             actual_delivery, created_at, updated_at, project_id,
             projects!inner(name)
           `)
@@ -79,7 +81,8 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
 
         if (error) throw error;
 
-        if (isMounted) setDeliveries(data || []);
+        const named = await withMaterialNames(data || []);
+        if (isMounted) setDeliveries(named);
       } catch (error) {
         console.warn('Failed to load recent deliveries:', error);
       } finally {
@@ -106,8 +109,7 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         ) : (
           deliveries.map(d => {
             const projectName = d.projects?.name || 'Unknown';
-            const items = d.items;
-            const itemsStr = typeof items === 'string' ? items : 'Materials';
+            const itemsStr = d.items || d.material_name ? orderItemLabel(d, true) : 'Materials';
 
             return (
               <DeliveryRow

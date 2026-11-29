@@ -101,10 +101,14 @@ def classify_stage(description: str, explicit_stage: Optional[str] = None) -> st
     return "General Construction & Works"
 
 
-def find_column(df: pd.DataFrame, possible_names: List[str]) -> Optional[str]:
-    for col in df.columns:
-        norm = re.sub(r"[^a-z0-9]", "", str(col).lower())
-        for name in possible_names:
+def find_column(df: pd.DataFrame, possible_names: List[str], exclude: Optional[List[str]] = None) -> Optional[str]:
+    # Check names in priority order, so "activityname" wins over a generic "activity" match.
+    excluded = set(exclude or [])
+    for name in possible_names:
+        for col in df.columns:
+            if col in excluded:
+                continue
+            norm = re.sub(r"[^a-z0-9]", "", str(col).lower())
             if name in norm:
                 return col
     return None
@@ -170,7 +174,8 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     df = df.dropna(how="all")
 
     # Find columns
-    desc_col = find_column(df, ["activityname", "desc", "item", "particular", "activity", "name"])
+    id_col = find_column(df, ["activityid", "code", "itemno", "slno"])
+    desc_col = find_column(df, ["activityname", "desc", "item", "particular", "activity", "name"], exclude=[id_col] if id_col else None)
     unit_col = find_column(df, ["unit", "uom", "measure"])
     qty_col = find_column(df, ["requiredqty", "qty", "quant", "estqty", "volume"])
     rate_col = find_column(df, ["unitrate", "rate", "price", "unitprice", "costperunit", "lkrrate"])
@@ -179,7 +184,8 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     duration_col = find_column(df, ["duration", "days"])
     dep_col = find_column(df, ["dependenc"])
     deliverable_col = find_column(df, ["deliverable"])
-    id_col = find_column(df, ["activityid", "code", "itemno", "slno"])
+    # A "Work Category" column describes the trade; phase banner rows should still decide the milestone.
+    stage_is_category = bool(stage_col) and any(k in re.sub(r"[^a-z0-9]", "", str(stage_col).lower()) for k in ("category", "trade", "bill"))
 
     if not desc_col:
         # Fallback: take first string column
@@ -217,6 +223,9 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
 
         if not desc or desc.lower() in ("nan", "none", "total", "grand total", "subtotal"):
             continue
+        # Skip summary rows such as "TOTAL PROJECT COST (LKR)" so they are not counted twice.
+        if re.match(r"^(grand\s*)?(sub)?total\b", desc.lower()) or re.match(r"^(grand\s*)?(sub)?total\b", raw_first.lower()):
+            continue
 
         qty = qty_val
         rate = rate_val
@@ -232,7 +241,7 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
 
         unit = str(row.get(unit_col, "")).strip() if unit_col and pd.notna(row.get(unit_col)) else "units"
         explicit_stage = str(row.get(stage_col, "")).strip() if stage_col and pd.notna(row.get(stage_col)) else None
-        if current_phase and (not explicit_stage or explicit_stage.lower() in ("nan", "none", "")):
+        if current_phase and (stage_is_category or not explicit_stage or explicit_stage.lower() in ("nan", "none", "")):
             explicit_stage = current_phase
 
         stage = classify_stage(desc, explicit_stage)

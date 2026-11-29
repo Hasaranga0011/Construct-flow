@@ -6,6 +6,7 @@ from core.notification_helper import create_notifications, create_notification
 from core.database import client_for_token, supabase as admin_supabase, get_service_client
 from core.security import get_current_user, require_manager_or_admin
 from datetime import datetime, date
+from zoneinfo import ZoneInfo
 import uuid
 import json
 import math
@@ -25,7 +26,25 @@ def list_purchase_orders(project_id: Optional[str] = None, current_user: dict = 
         query = query.eq("project_id", project_id)
     if current_user["role"] == "supplier":
         query = query.eq("supplier_id", current_user["id"])
-    return query.order("created_at", desc=True).limit(500).execute().data or []
+    rows = query.order("created_at", desc=True).limit(500).execute().data or []
+    return with_material_names(rows)
+
+
+def with_material_names(rows):
+    """Add the material name to orders the caller can already see, so screens need not show material IDs."""
+    material_ids = sorted({str(row["material_id"]) for row in rows if row.get("material_id")})
+    if not material_ids:
+        return rows
+    try:
+        materials = get_service_client().table("materials").select("id,name").in_("id", material_ids).execute().data or []
+    except Exception:
+        return rows  # names are a display aid; the stored item text remains available
+    names = {str(item["id"]): item.get("name") for item in materials}
+    for row in rows:
+        name = names.get(str(row.get("material_id")))
+        if name:
+            row["material_name"] = name
+    return rows
 
 
 class InvoiceReference(BaseModel):
@@ -45,6 +64,13 @@ def attach_invoice(po_id: str, payload: InvoiceReference, current_user: dict = D
         raise HTTPException(status_code=409, detail="Invoice was not saved")
     return result.data[0]
 
+
+def not_in_past(value: date, label: str) -> date:
+    """Delivery dates are Sri Lanka calendar dates; yesterday or earlier is not a valid plan."""
+    if value < datetime.now(ZoneInfo("Asia/Colombo")).date():
+        raise ValueError(f"{label} cannot be in the past")
+    return value
+
 class PurchaseOrderCreate(BaseModel):
     request_id: Optional[UUID] = None
     boq_item_id: Optional[UUID] = None
@@ -62,6 +88,11 @@ class PurchaseOrderCreate(BaseModel):
     @classmethod
     def trim_labels(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator('expected_date')
+    @classmethod
+    def expected_date_not_past(cls, value):
+        return not_in_past(value, 'Expected delivery date')
 
     @model_validator(mode='after')
     def finite_order_total(self):
@@ -103,6 +134,11 @@ class PurchaseOrderSuggest(BaseModel):
     suggested_date: date
     supplier_notes: Optional[str] = None
     suggested_price: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @field_validator('suggested_date')
+    @classmethod
+    def suggested_date_not_past(cls, value):
+        return not_in_past(value, 'Suggested delivery date')
 
 
 class ReceiptQuantity(BaseModel):

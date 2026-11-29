@@ -27,6 +27,9 @@ for assignment_role in ('pm', 'client'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved assignment for {assignment_role}_id')
 for assignment_role in ('site_manager', 'worker', 'supplier', 'admin'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved {assignment_role} assignment')
+# Raised by the one_worker_project trigger (migration 20261123_staff_identity_payroll.sql).
+WORKER_PROJECT_CONFLICT = 'Worker is assigned to another project. Remove the previous assignment before assigning a new project.'
+PROJECT_VALIDATION_MESSAGES.add(WORKER_PROJECT_CONFLICT)
 
 router = APIRouter(
     prefix="/projects",
@@ -170,6 +173,8 @@ def save_project(client, data, project_id=None):
                        message if message in PROJECT_VALIDATION_MESSAGES else 'unclassified')
         if code == 'P0001' and message in PROJECT_VALIDATION_MESSAGES:
             raise HTTPException(status_code=422, detail=message) from exc
+        if code == '23505' and message == WORKER_PROJECT_CONFLICT:
+            raise HTTPException(status_code=409, detail='A selected worker is already assigned to another project. Remove the worker from that project first, then assign them here.') from exc
         details = {
             '42501': (403, 'You do not have permission to save this project or its assignments.'),
             'P0002': (404, 'Project not found. Refresh your project list.'),

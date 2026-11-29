@@ -5,6 +5,7 @@ import React from 'react';
 import { View, Text, ActivityIndicator, Pressable, Alert, Platform } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { useTableLayout } from '@/hooks/useTableLayout';
+import { orderItemLabel } from '@/utils/procurement';
 
 
 
@@ -41,7 +42,7 @@ const OrderRow = ({ order, onOpen, isMobile }: any) => {
           <View style={{ flex: 1, paddingRight: 8 }}>
             <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#9CA3AF', fontSize: 12, marginBottom: 4 }]}>Items</Text>
             <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#374151', fontWeight: '600' }]}>
-              {order.items || `Material ID: ${order.material_id}`}
+              {orderItemLabel(order, true)}
             </Text>
             {isSuggested && order.supplier_notes && (() => {
               try {
@@ -109,7 +110,7 @@ const OrderRow = ({ order, onOpen, isMobile }: any) => {
 
       <View className="w-[20%] pr-2">
         <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text dark:text-slate-100 text-sm">
-          {order.items || `Material ID: ${order.material_id}`}
+          {orderItemLabel(order, true)}
         </Text>
         {isSuggested && order.supplier_notes && (() => {
           try {

@@ -18,6 +18,7 @@ import { api } from '../../../../services/api';
 import { OrderItemRow } from '@/components/materials/OrderItemRow';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AutoFitText } from '@/components/common/AutoFitText';
+import { orderItemLabel } from '@/utils/procurement';
 
 const displayDate = (value: string | null | undefined, pattern = 'MMM dd, yyyy') => value && Number.isFinite(new Date(value).getTime()) ? format(new Date(value), pattern) : 'Not recorded';
 
@@ -118,6 +119,12 @@ export default function AdminMaterialsOrdersIdPage() {
       if (isPM) query = query.in('project_id', (available.data || []).map(p => p.id));
       const { data, error } = await query.single();
       if (error) throw error;
+      try {
+        if (data?.material_id) {
+          const material = await supabase.from('materials').select('name').eq('id', data.material_id).maybeSingle();
+          if (material.data?.name) data.material_name = material.data.name;
+        }
+      } catch { /* the label falls back to the stored item text */ }
       setOrder({ ...data, project: firstRelation(data.project) });
     } catch (err: any) {
       setOrder(null); setLoadError(err.message || 'Unable to load order details.');
@@ -294,7 +301,7 @@ export default function AdminMaterialsOrdersIdPage() {
             <View className="bg-gray-50 rounded-xl p-6 border border-gray-100">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-4 uppercase tracking-wider">Items Ordered</Text>
               <OrderItemRow
-                itemName={order.items}
+                itemName={orderItemLabel(order)}
                 quantity={order.quantity_ordered}
                 unitPrice={order.unit_price}
                 totalPrice={order.total_price}

@@ -15,6 +15,8 @@ import { formatMoney } from '../../../../utils/format';
 import { FilterChipGrid } from '@/components/common/FilterChipGrid';
 import { useAuth } from '@/context/AuthContext';
 import { ErrorState } from '@/components/ui';
+import { orderItemLabel } from '@/utils/procurement';
+import { withMaterialNames } from '@/utils/materialNames';
 
 export default function AdminPurchaseOrders() {
   const router = useRouter();
@@ -27,7 +29,7 @@ export default function AdminPurchaseOrders() {
   const { isCompact:isMobile, onLayout } = useTableLayout(1000);
   const [loadError,setLoadError]=useState('');
   const [retryTick,setRetryTick]=useState(0);
-  const tableSort = useTableSort({"PO Number":r=>r.po_number,"Material / Qty":r=>r.items,"Supplier":r=>r.supplier_name,"Total Cost":r=>r.total_price,"Status":r=>r.status},()=>setPage(0));
+  const tableSort = useTableSort({"PO Number":r=>r.po_number,"Material / Qty":r=>orderItemLabel(r, true),"Supplier":r=>r.supplier_name,"Total Cost":r=>r.total_price,"Status":r=>r.status},()=>setPage(0));
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -83,7 +85,7 @@ export default function AdminPurchaseOrders() {
         if (isMounted) {
           setTotal(count || 0);
           if (page > 0 && page * pageSize >= (count || 0)) setPage(Math.max(0, Math.ceil((count || 0) / pageSize) - 1));
-          setOrders(data || []);
+          setOrders(await withMaterialNames(data || []));
         }
       } catch (err) {
         if(isMounted)setLoadError(err instanceof Error?err.message:'Unable to load purchase orders.');
@@ -161,7 +163,7 @@ export default function AdminPurchaseOrders() {
                 <View key={o.id} style={{ flexDirection: 'column', backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#F3F4F6', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16 }]}>{o.items || 'Unknown'}</Text>
+                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16 }]}>{orderItemLabel(o, true)}</Text>
                       <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#6B7280', fontSize: 12 }]}>PO: {o.po_number || 'N/A'}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
@@ -201,7 +203,7 @@ export default function AdminPurchaseOrders() {
                   </View>
 
                   <View className="w-[20%] pr-2">
-                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-semibold text-sm truncate">{o.items || 'Unknown'}</Text>
+                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-semibold text-sm truncate">{orderItemLabel(o, true)}</Text>
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs">Qty: {o.quantity_ordered || 0}</Text>
                   </View>
 

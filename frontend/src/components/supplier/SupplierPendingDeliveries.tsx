@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ActivityIndicator, Pressable, Alert, Platform } from 'react-native';
 import { Icon } from '../ui/Icon';
+import { orderItemLabel } from '@/utils/procurement';
 
 const DeliveryRow = ({ order, onOpenOrder }: { order: any, onOpenOrder: (id: string) => void }) => {
   const projectName = order.project_name || order.projects?.name || 'Unknown Project';
@@ -18,7 +19,7 @@ const DeliveryRow = ({ order, onOpenOrder }: { order: any, onOpenOrder: (id: str
 
       <View className="flex-1">
         <View className="flex-row items-center mb-0.5">
-          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text dark:text-slate-100 font-bold text-sm mr-2">{order.items || order.po_number}</Text>
+          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text dark:text-slate-100 font-bold text-sm mr-2">{orderItemLabel(order, true)}</Text>
           {isLate && (
              <View className="bg-red-100 px-2 py-0.5 rounded">
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-700 text-[10px] font-bold uppercase">Overdue</Text>

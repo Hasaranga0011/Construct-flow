@@ -18,6 +18,7 @@ import { api } from '../../../services/api';
 import { OrderItemRow } from '@/components/materials/OrderItemRow';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AutoFitText } from '@/components/common/AutoFitText';
+import { orderItemLabel } from '@/utils/procurement';
 
 const SuggestModal = ({ visible, order, onClose, onSubmit }: any) => {
   const [qty, setQty] = useState('');
@@ -112,6 +113,12 @@ export default function AdminMaterialsOrdersIdPage() {
         .single();
 
       if (error) throw error;
+      try {
+        if (data?.material_id) {
+          const material = await supabase.from('materials').select('name').eq('id', data.material_id).maybeSingle();
+          if (material.data?.name) data.material_name = material.data.name;
+        }
+      } catch { /* the label falls back to the stored item text */ }
 
       let orderData = data;
       if (!orderData.project && orderData.project_id) {
@@ -308,7 +315,7 @@ export default function AdminMaterialsOrdersIdPage() {
             <View className="bg-gray-50 rounded-xl p-6 border border-gray-100">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-4 uppercase tracking-wider">Items Ordered</Text>
               <OrderItemRow
-                itemName={order.items}
+                itemName={orderItemLabel(order)}
                 quantity={order.quantity_ordered}
                 unitPrice={order.unit_price}
                 totalPrice={order.status === 'Pending Delivery' ? ((parseFloat(unitPrice) || 0) * (order.quantity_ordered || 0)) : order.total_price}

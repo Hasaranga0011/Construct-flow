@@ -285,7 +285,12 @@ def scan_qr_code(payload: ScanRequest, current_user: dict = Depends(get_current_
 
         assigned_site_id = worker_row.get("site_id")
         if assigned_site_id and assigned_site_id != site_id:
-            raise HTTPException(status_code=403, detail="This worker is assigned to a different site. Ask the Project Manager to update their assignment.")
+            # workers.site_id is not updated when a worker moves to another project.
+            # A site from a different (earlier) project is stale: the project assignment
+            # checked below decides access. Block only a different site of this project.
+            assigned_site = supabase.table("sites").select("id, project_id").eq("id", assigned_site_id).execute().data or []
+            if assigned_site and assigned_site[0].get("project_id") == project_id:
+                raise HTTPException(status_code=403, detail="This worker is assigned to a different site. Ask the Project Manager to update their assignment.")
 
         assignment_res = supabase.table("site_workers").select("worker_id").eq("project_id", project_id).execute()
         if not any(row["worker_id"] in {worker_id, worker_profile_id} for row in (assignment_res.data or [])):
