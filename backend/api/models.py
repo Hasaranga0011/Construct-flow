@@ -243,7 +243,13 @@ class ExpenseBase(BaseModel):
     boq_item_id: Optional[uuid.UUID] = None
 
 class ExpenseCreate(ExpenseBase):
-    pass
+    @field_validator('expense_date')
+    @classmethod
+    def expense_date_not_future(cls, value):
+        # An expense records money already spent, so it cannot be dated after today (Sri Lanka time).
+        if value is not None and value > datetime.now(ZoneInfo('Asia/Colombo')).date():
+            raise ValueError('Expense date cannot be in the future')
+        return value
 
 class ExpenseResponse(ExpenseBase):
     id: str

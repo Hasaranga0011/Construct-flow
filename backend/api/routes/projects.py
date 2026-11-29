@@ -817,10 +817,20 @@ def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: d
     supabase = authorized_project_client(project_id, current_user, write=True)
     if expense.project_id != project_id:
         raise HTTPException(status_code=400, detail="Expense project does not match URL")
+    if expense.expense_date:
+        try:
+            project_rows = supabase.table("projects").select("start_date").eq("id", project_id).execute().data or []
+        except Exception:
+            project_rows = []  # the start-date check is a convenience; the database still validates the expense
+        start = project_rows[0].get("start_date") if project_rows else None
+        if start and expense.expense_date.isoformat() < str(start)[:10]:
+            raise HTTPException(status_code=422, detail=f"Expense date cannot be before the project start date ({str(start)[:10]}).")
     try:
         response = supabase.rpc("record_project_expense", {"p_project_id": project_id, "p_data": expense.model_dump(mode="json", exclude_none=True)}).execute()
         _FINANCIALS_CACHE.pop(project_id, None)
         return response.data
     except Exception as exc:
         code = str(getattr(exc, "code", ""))
+        if code == "P0001" and str(getattr(exc, "message", "")) == "Insufficient project stock":
+            raise HTTPException(status_code=409, detail="Quantity used is more than the current project stock.") from exc
         raise HTTPException(status_code={"42501":403,"P0001":409,"23514":422}.get(code,503), detail="Expense was not recorded. Check stock, references and database migration.") from exc
