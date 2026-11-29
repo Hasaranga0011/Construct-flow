@@ -123,27 +123,44 @@ def check_low_stock(current_user: dict = Depends(require_manager_or_admin)):
 
 
 def check_stock(supabase):
+    """Daily job: one admin alert listing materials below their minimum level.
+
+    Uses the real columns (current_stock, minimum_threshold). Sends at most one alert
+    per day, so the notification count does not grow with every run.
+    """
     try:
-        # Check global_stock_quantity < low_stock_threshold
-        # Note: in real app, might want to check site_materials too
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
         res = supabase.table("materials").select("*").execute()
-        
-        notifications = []
-        for mat in res.data:
-            if mat.get("global_stock_quantity", 0) < mat.get("low_stock_threshold", 10):
-                # Send to admins
-                notifications.append({
-                    "target_role": "super_admin",
-                    "title": "LOW STOCK ALERT",
-                    "message": f"Material {mat.get('name')} is running low (Current: {mat.get('global_stock_quantity')})",
-                    "type": "general"
-                })
-                # PMs might also care, but sticking to admin for simplicity
-                
-        if notifications:
-            create_notifications(notifications)
-            
-        return {"checked": len(res.data), "alerts_sent": len(notifications)}
+        materials = res.data or []
+
+        def amount(value, default):
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                return default
+
+        low = [m for m in materials
+               if amount(m.get("current_stock"), 0.0) < amount(m.get("minimum_threshold"), 10.0)]
+        if not low:
+            return {"checked": len(materials), "alerts_sent": 0}
+
+        today = datetime.now(ZoneInfo("Asia/Colombo")).date().isoformat()
+        event_key = f"low-stock:{today}"
+        already_sent = supabase.table("notifications").select("id").eq("event_key", event_key).execute().data or []
+        if already_sent:
+            return {"checked": len(materials), "alerts_sent": 0}
+
+        names = ", ".join(str(m.get("name") or "Material") for m in low[:5])
+        more = f" and {len(low) - 5} more" if len(low) > 5 else ""
+        create_notifications([{
+            "target_role": "super_admin",
+            "title": "LOW STOCK ALERT",
+            "message": f"{len(low)} materials are below their minimum level: {names}{more}.",
+            "type": "general",
+            "event_key": event_key,
+        }])
+        return {"checked": len(materials), "alerts_sent": 1}
     except HTTPException:
         raise
     except Exception as e:
