@@ -116,7 +116,7 @@ export default function AdminMaterialsOrdersIdPage() {
       try {
         if (data?.material_id) {
           const material = await supabase.from('materials').select('name').eq('id', data.material_id).maybeSingle();
-          if (material.data?.name) data.material_name = material.data.name;
+          if (material.data?.name) (data as any).material_name = material.data.name;
         }
       } catch { /* the label falls back to the stored item text */ }
 

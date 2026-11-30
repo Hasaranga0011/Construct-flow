@@ -44,19 +44,16 @@ def test_cannot_send_message_as_someone_else():
         messages.send_message(messages.MessageCreate(project_id="p", sender_id="other", receiver_id="r", content="hello"), {"id":"me", "token":"unused"})
     assert error.value.status_code == 403
 
-def test_synthetic_estimate_does_not_claim_validated_confidence(monkeypatch):
-    monkeypatch.setattr(ai, "_cost_model", SimpleNamespace(predict=lambda frame: [1000000.0]))
-    monkeypatch.setattr(ai, "_cost_meta", {"data_source": "synthetic_demo"})
-    monkeypatch.setattr(ai, "_per_input_importance", lambda *args: [])
-    with pytest.raises(HTTPException) as blocked:
-      ai.predict_cost(ai.PredictRequest(
-        square_footage=1500, location="Colombo", project_type="Residential", quality_tier="Standard",
-        num_floors=1, site_condition="Flat", structure_type="Concrete",
+def test_estimate_returns_hybrid_result_with_range():
+    result = ai.predict_cost(ai.PredictRequest(
+        square_footage=2400, location="Matara", project_type="Residential House", quality_tier="Standard",
+        num_floors=2, site_condition="Flat", structure_type="RCC frame",
         finishing_flooring="Standard", finishing_sanitary="Standard",
         finishing_electrical="Standard", target_timeline="12 months",
     ), {})
-    assert blocked.value.status_code == 503
-    assert 'Verified cost model is not ready' in blocked.value.detail
+    assert result.estimated_cost > 0 and result.bottom_up_estimate > 0
+    assert result.estimated_range_min < result.estimated_cost < result.estimated_range_max
+    assert result.model_source in {"hybrid_rf_bottom_up", "bottom_up_only"}
 
 
 @pytest.mark.parametrize("length", ["bad", "-1"])

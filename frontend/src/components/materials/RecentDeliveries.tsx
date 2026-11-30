@@ -64,7 +64,7 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
           .from('purchase_orders')
           .select(`
             id, items, status, material_id,
-            actual_delivery, created_at, updated_at, project_id,
+            actual_delivery, created_at, received_at, project_id,
             projects!inner(name)
           `)
           .eq('status', 'Received');
@@ -76,7 +76,7 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         }
 
         const { data, error } = await query
-          .order('updated_at', { ascending: false })
+          .order('received_at', { ascending: false, nullsFirst: false })
           .limit(5);
 
         if (error) throw error;
@@ -116,7 +116,7 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
                 key={d.id}
                 title={`${itemsStr} received`}
                 project={projectName}
-                time={d.updated_at ? new Date(d.updated_at).toLocaleDateString() : (d.actual_delivery ? new Date(d.actual_delivery).toLocaleDateString() : new Date(d.created_at).toLocaleDateString())}
+                time={d.received_at ? new Date(d.received_at).toLocaleDateString() : (d.actual_delivery ? new Date(d.actual_delivery).toLocaleDateString() : new Date(d.created_at).toLocaleDateString())}
               />
             );
           })

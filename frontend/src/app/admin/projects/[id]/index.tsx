@@ -125,7 +125,7 @@ export default function AdminProjectDetailsPage() {
                     const counteredOrders = supOrders.filter((p:any) => ['Suggested', 'Rejected'].includes(p.status));
 
                     const lastDelivery = deliveredOrders.length > 0
-                        ? new Date(Math.max(...deliveredOrders.map((o:any) => new Date(o.updated_at).getTime())))
+                        ? new Date(Math.max(...deliveredOrders.map((o:any) => new Date(o.received_at || o.delivered_at || o.created_at).getTime())))
                         : null;
 
                     return {

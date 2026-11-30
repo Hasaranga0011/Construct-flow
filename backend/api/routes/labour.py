@@ -433,12 +433,28 @@ def generate_staff_salary(payload: StaffSalaryRequest, current_user: dict = Depe
         month=date.fromisoformat(payload.month+'-01')
     except ValueError:
         raise HTTPException(422,'Choose a valid salary month') from None
+    # A month's salary is generated for the current or a past month, never ahead of time.
+    if month > datetime.now(ZoneInfo("Asia/Colombo")).date().replace(day=1):
+        raise HTTPException(422,'Salary cannot be generated for a future month')
     if payload.deduction and not payload.reason.strip():
         raise HTTPException(422,'A deduction reason is required')
     client=client_for_token(current_user['token'])
     try:
         return client.rpc('create_staff_salary',{'p_employee_id':payload.user_id,'p_project_id':payload.project_id,'p_month':month.isoformat(),'p_deduction':payload.deduction,'p_reason':payload.reason.strip()}).execute().data
     except Exception as exc:
+        code = str(getattr(exc, 'code', '') or '')
+        message = str(getattr(exc, 'message', None) or '')
+        reasons = {
+            'Salary already exists for this month': 'A salary slip already exists for this person and month.',
+            'Staff member is not assigned to this project': 'This staff member is not assigned to the selected project.',
+            'Set monthly salary and valid deductions first': 'Set a monthly salary for this person first, and keep any deduction below the salary.',
+            'Choose an approved staff member': 'Choose an approved project manager or site manager.',
+        }
+        detail = next((text for key, text in reasons.items() if key in message), None)
+        if detail:
+            raise HTTPException(409, detail) from exc
+        if code == '42501':
+            raise HTTPException(403, 'Administrator access is required') from exc
         raise HTTPException(409,'Salary was not generated. Check the monthly rate, project assignment, deductions and existing pay periods.') from exc
 
 

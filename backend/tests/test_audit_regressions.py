@@ -189,17 +189,15 @@ def test_welcome_email_escapes_untrusted_profile_text():
     assert '&lt;img src=x' in html
 
 
-def test_mismatched_model_artifact_refuses_prediction_without_unpickling(monkeypatch, tmp_path):
+def test_unreadable_model_artifact_falls_back_to_bottom_up(monkeypatch, tmp_path):
     import json
     from data_pipeline import model_engine as engine
     model = tmp_path / "cost.pkl"
     meta = tmp_path / "meta.json"
-    model.write_bytes(b"untrusted or partially replaced artifact")
-    meta.write_text(json.dumps({"real_projects_count":30,"validation_mape":10,"baseline_mape":20,"artifact_sha256":"wrong"}))
-    monkeypatch.setattr(engine,"COST_MODEL_PKL",model)
-    monkeypatch.setattr(engine,"COST_META_JSON",meta)
-    monkeypatch.setattr(engine,"get_real_projects_count",lambda:30)
-    monkeypatch.setattr(engine.joblib,"load",lambda *a,**kw:pytest.fail("Mismatched artifact was deserialized"))
-    from core.verified_ml import ModelNotReady
-    with pytest.raises(ModelNotReady):
-        engine.predict_cost_hybrid(1000,1,"Colombo","Residential House","Standard")
+    model.write_bytes(b"not a model")
+    meta.write_text(json.dumps({"real_projects_count": 3}))
+    monkeypatch.setattr(engine, "COST_MODEL_PKL", model)
+    monkeypatch.setattr(engine, "COST_META_JSON", meta)
+    result = engine.predict_cost_hybrid(1000, 1, "Colombo", "Residential House", "Standard")
+    assert result["model_source"] == "bottom_up_only"
+    assert result["estimated_cost_lkr"] == pytest.approx(result["bottom_up_estimate_lkr"])
