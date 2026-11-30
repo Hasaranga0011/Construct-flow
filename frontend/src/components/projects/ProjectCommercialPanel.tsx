@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { BoqItemSelect } from './BoqItemSelect';
-import { View, Text } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
 import { api, clearApiCache } from '@/services/api';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -23,6 +23,8 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState<Payment | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const { width: screenWidth } = useWindowDimensions();
+  const wide = screenWidth >= 768;
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
   const [evidence, setEvidence] = useState('');
@@ -87,14 +89,20 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
       </View>)}
       <View className="mt-4 self-start"><Button label="Refresh records" variant="ghost" onPress={resource.retry} disabled={resource.loading} /></View>
     </Card>
-    <FormModal visible={!!mode} title={mode === 'verify' ? 'Verify client payment' : mode === 'payment' ? 'Add payment stage' : 'Add variation'} onClose={() => setMode(null)} onSubmit={() => void save()} submitLabel={mode === 'verify' ? 'Confirm payment received' : mode === 'payment' ? 'Save payment stage' : 'Submit for client approval'} busy={busy}>
+    <FormModal visible={!!mode} title={mode === 'verify' ? 'Verify client payment' : mode === 'payment' ? 'Add payment stage' : 'Add variation'} onClose={() => setMode(null)} onSubmit={() => void save()} submitLabel={mode === 'verify' ? 'Confirm payment received' : mode === 'payment' ? 'Save payment stage' : 'Submit for client approval'} busy={busy} size="lg">
       <InlineNotice message={error} />
       {mode !== 'verify' && <BoqItemSelect projectId={projectId} value={boqItemId} onChange={(id, row) => { setBoqItemId(id); if (row) { setDescription(row.description); setAmount(String(row.amount || 0)); if (mode === 'variation') setTitle(row.description); } }} />}
       {mode === 'verify' ? <><Text className="font-semibold text-lg text-brand-text dark:text-white mb-4">{selected?.description} · {formatMoney(Number(selected?.amount || 0))}</Text><Text className="text-slate-600 mb-4">Check the bank record and confirm the full scheduled amount before marking it paid.</Text><FormField label="Payment evidence" accessibilityLabel="Payment evidence" value={evidence} onChangeText={setEvidence} multiline style={{ minHeight: 100 }} maxLength={2000} placeholder="Bank transaction reference and verification notes" /></> : <>
         {mode === 'variation' && <FormField label="Variation title" value={title} onChangeText={setTitle} maxLength={200} placeholder="e.g. Additional boundary wall" />}
-        <FormField label={mode === 'payment' ? 'Payment description' : 'Scope and reason'} value={description} onChangeText={setDescription} multiline maxLength={2000} style={{ minHeight: 88 }} placeholder={mode === 'payment' ? 'e.g. Foundation stage payment' : 'Describe what changes and why it is required'} />
-        <FormField label="Amount (LKR)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
-        {mode === 'payment' && <View className="mb-4"><Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Payment due date</Text><DateField label="Payment due date" value={date} onChange={setDate} /></View>}
+        <FormField label={mode === 'payment' ? 'Payment description' : 'Scope and reason'} value={description} onChangeText={setDescription} multiline maxLength={2000} style={{ minHeight: 64 }} placeholder={mode === 'payment' ? 'e.g. Foundation stage payment' : 'Describe what changes and why it is required'} />
+        {/* Amount and due date side by side on wide screens, stacked on phones. */}
+        <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 16 : 0, alignItems: 'flex-start' }}>
+          <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}>
+            <FormField label="Amount (LKR)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
+            {Number(amount) > 0 && <Text className="text-xs text-slate-500 -mt-2 mb-4">{formatMoney(Number(amount))}</Text>}
+          </View>
+          {mode === 'payment' && <View className="mb-4" style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}><Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Payment due date</Text><DateField label="Payment due date" value={date} onChange={setDate} /></View>}
+        </View>
       </>}
     </FormModal>
   </View>;
