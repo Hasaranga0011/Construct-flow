@@ -19,7 +19,9 @@ import { useAssignedSites } from '@/hooks/useAssignedSites';
 import { useAuth } from '@/context/AuthContext';
 
 type Project = { id: string; name: string; siteId: string };
-type MaterialUsedItem = { name: string; qty: number; unit: string };
+type MaterialUsedItem = { name: string; qty: number; unit: string; material_id?: string };
+// Project stock rows have an id and an on-hand quantity; common materials without an id are only logged.
+type ReportMaterial = { name: string; unit: string; id?: string; stock?: number };
 
 const WORK_TEMPLATES = [
   'Foundation / Concrete',
@@ -64,12 +66,16 @@ export default function CreateSiteReportPage() {
   // Enhanced context & materials used
   const [attendanceCount, setAttendanceCount] = useState<number | null>(null);
   const [duplicateExists, setDuplicateExists] = useState(false);
-  const [projectMaterials, setProjectMaterials] = useState<{ name: string; unit: string }[]>([]);
+  const [projectMaterials, setProjectMaterials] = useState<ReportMaterial[]>([]);
   const [materialsUsed, setMaterialsUsed] = useState<MaterialUsedItem[]>([]);
   const [matModalOpen, setMatModalOpen] = useState(false);
   const [matName, setMatName] = useState('');
   const [matQty, setMatQty] = useState('');
   const [matUnit, setMatUnit] = useState('units');
+  const [matMaterialId, setMatMaterialId] = useState<string | undefined>(undefined);
+  const stockMaterial = (id?: string) => projectMaterials.find(m => m.id && m.id === id);
+  // Typing the exact name of a stock material links it, so the stock is still deducted.
+  const linkByName = (value: string) => projectMaterials.find(m => m.id && m.name.toLowerCase() === value.trim().toLowerCase());
 
   // Sri Lanka dates, so "Today" is correct before 5:30 AM as well.
   const todayIso = useMemo(() => colomboToday(), []);
@@ -118,7 +124,7 @@ export default function CreateSiteReportPage() {
       try {
         const [sitesRes, matRes, dupRes] = await Promise.all([
           supabase.from('sites').select('id').eq('project_id', selectedProjectId),
-          supabase.from('materials').select('name, unit').eq('project_id', selectedProjectId).order('name'),
+          supabase.from('materials').select('id, name, unit, current_stock').eq('project_id', selectedProjectId).order('name'),
           supabase.from('site_reports').select('id').eq('project_id', selectedProjectId).eq('date', date).limit(1),
         ]);
         if (!active) return;
@@ -126,12 +132,12 @@ export default function CreateSiteReportPage() {
         setDuplicateExists(Boolean(dupRes.data && dupRes.data.length > 0));
 
         const seen = new Set<string>();
-        const mergedMats: { name: string; unit: string }[] = [];
+        const mergedMats: ReportMaterial[] = [];
         for (const m of (matRes.data || [])) {
           const n = String(m.name || '').trim();
           if (!n || seen.has(n.toLowerCase())) continue;
           seen.add(n.toLowerCase());
-          mergedMats.push({ name: n, unit: m.unit || 'units' });
+          mergedMats.push({ name: n, unit: m.unit || 'units', id: String(m.id), stock: Number(m.current_stock ?? 0) });
         }
         for (const f of FALLBACK_MATERIALS) {
           if (seen.has(f.name.toLowerCase())) continue;
@@ -252,7 +258,7 @@ export default function CreateSiteReportPage() {
                 <Pressable style={{ minHeight: 44, minWidth: 44 }}
                   key={p.id}
                   disabled={loading || photoUploading}
-                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); }}
+                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); setMaterialsUsed([]); }}
                   className={`mr-3 px-4 py-2 rounded-full border ${selectedProjectId === p.id ? 'bg-brand-orange border-brand-orange' : 'border-gray-200 bg-gray-50'}`}
                 >
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`font-semibold text-sm ${selectedProjectId === p.id ? 'text-white' : 'text-gray-600'}`}>{p.name}</Text>
@@ -348,7 +354,7 @@ export default function CreateSiteReportPage() {
                 <View className="flex-row flex-wrap gap-2">
                   {materialsUsed.map((m, idx) => (
                     <View key={`${m.name}-${idx}`} className="flex-row items-center bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 gap-2">
-                      <Text className="text-xs font-semibold text-gray-800">{m.name}: {m.qty} {m.unit}</Text>
+                      <Text className="text-xs font-semibold text-gray-800">{m.name}: {m.qty} {m.unit}{m.material_id ? ' · from stock' : ''}</Text>
                       <Pressable onPress={() => setMaterialsUsed(prev => prev.filter((_, i) => i !== idx))}>
                         <Ionicons name="close-circle" size={16} color="#F97316" />
                       </Pressable>
@@ -451,16 +457,17 @@ export default function CreateSiteReportPage() {
               </Pressable>
             </View>
 
-            <Text className="text-xs font-bold text-gray-500 uppercase mb-2">Quick Select Material</Text>
+            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Quick Select Material</Text>
+            <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project's stock and are deducted from it when you submit the report.</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-3">
               {projectMaterials.map(m => (
                 <Pressable
                   key={m.name}
                   style={{minHeight:44,justifyContent:'center',maxWidth:Math.min(408,Math.max(0,width-72))}}
-                  onPress={() => { setMatName(m.name); setMatUnit(m.unit); }}
+                  onPress={() => { setMatName(m.name); setMatUnit(m.unit); setMatMaterialId(m.id); }}
                   className={`mr-2 px-3 py-1.5 rounded-full border ${matName === m.name ? 'bg-brand-orange border-brand-orange' : 'bg-gray-50 border-gray-200'}`}
                 >
-                  <Text className={`text-xs font-semibold ${matName === m.name ? 'text-white' : 'text-gray-700'}`}>{m.name}</Text>
+                  <Text className={`text-xs font-semibold ${matName === m.name ? 'text-white' : 'text-gray-700'}`}>{m.name}{m.id ? ` (${m.stock ?? 0} ${m.unit})` : ''}</Text>
                 </Pressable>
               ))}
             </ScrollView>
@@ -468,7 +475,7 @@ export default function CreateSiteReportPage() {
             <Text className="text-xs font-bold text-gray-700 mb-1">Material Name</Text>
             <TextInput
               value={matName}
-              onChangeText={setMatName}
+              onChangeText={value => { setMatName(value); const linked = linkByName(value); setMatMaterialId(linked?.id); if (linked) setMatUnit(linked.unit); }}
               placeholder="e.g. Cement (50kg Bag)"
               className="border border-gray-200 rounded-xl p-3 bg-gray-50 mb-3 text-sm"
             />
@@ -502,7 +509,19 @@ export default function CreateSiteReportPage() {
                   notify('Invalid input', 'Enter a material name and quantity greater than zero.');
                   return;
                 }
-                setMaterialsUsed(prev => [...prev, { name: matName.trim(), qty: qtyNum, unit: matUnit.trim() || 'units' }]);
+                const linked = stockMaterial(matMaterialId);
+                if (linked) {
+                  const alreadyAdded = materialsUsed.filter(m => m.material_id === linked.id).reduce((sum, m) => sum + m.qty, 0);
+                  const available = (linked.stock ?? 0) - alreadyAdded;
+                  if (qtyNum > available) {
+                    notify('Not enough stock', `Only ${Math.max(0, available)} ${linked.unit} of ${linked.name} is in stock for this project.`);
+                    return;
+                  }
+                }
+                setMaterialsUsed(prev => [...prev, linked
+                  ? { name: linked.name, qty: qtyNum, unit: linked.unit, material_id: linked.id }
+                  : { name: matName.trim(), qty: qtyNum, unit: matUnit.trim() || 'units' }]);
+                setMatMaterialId(undefined);
                 setMatName('');
                 setMatQty('');
                 setMatUnit('units');

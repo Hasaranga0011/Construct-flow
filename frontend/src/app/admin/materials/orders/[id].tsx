@@ -141,10 +141,7 @@ export default function AdminMaterialsOrdersIdPage() {
       if (newStatus === 'Rejected') await api.purchaseOrders.reject(id);
       if (newStatus === 'Delivered') await api.purchaseOrders.deliver(id);
       if (newStatus === 'Received') await api.purchaseOrders.receive(id);
-      if (newStatus === 'Cancelled') {
-        const { error } = await supabase.from('purchase_orders').update({ status: 'Cancelled' }).eq('id', id);
-        if (error) throw error;
-      }
+      if (newStatus === 'Cancelled') await api.purchaseOrders.cancel(id);
 
       notify('Success', `Order marked as ${newStatus}!`);
 
@@ -218,6 +215,8 @@ export default function AdminMaterialsOrdersIdPage() {
 
 
   const isCompleted = order.status === 'Received' || order.status === 'Rejected' || order.status === 'Cancelled';
+  // The project team can cancel any order that has not been delivered yet.
+  const canCancel = ['Pending Delivery', 'Confirmed', 'Suggested'].includes(String(order.status));
 
   // Parse negotiation log
   let negotiationLog: any[] = [];
@@ -336,17 +335,17 @@ export default function AdminMaterialsOrdersIdPage() {
           </View>
 
           {/* Action Buttons Section */}
-          {!isCompleted && order.status !== 'Pending Delivery' && (
+          {!isCompleted && (order.status !== 'Pending Delivery' || canCancel) && (
             <View className={`bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 flex-col ${isMobile ? 'gap-6' : 'md:flex-row md:justify-between md:items-center'}`}>
               <View className={isMobile ? "w-full" : "flex-1 mr-4"}>
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-gray-800 mb-1">Update Order Status</Text>
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-sm">
-                  {order.status === 'Pending' ? 'Cancel this order if it is no longer required.' : 'Review the details above before acting on this order.'}
+                  {order.status === 'Delivered' ? 'Check the delivered goods, then confirm receipt to add them to stock.' : canCancel ? 'Cancel this order if it is no longer required. Its quantity is released back to the BOQ.' : 'Review the details above before acting on this order.'}
                 </Text>
               </View>
 
               <View className={isMobile ? "flex-col w-full gap-3" : "flex-row gap-3"}>
-                {order.status === 'Pending' && (
+                {canCancel && (
                   <Pressable style={{ minHeight: 44, minWidth: 44 }}
                     disabled={actionLoading}
                     onPress={() => handleUpdateStatus('Cancelled')}

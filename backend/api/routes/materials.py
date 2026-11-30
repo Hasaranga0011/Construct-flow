@@ -154,20 +154,48 @@ def check_stock(supabase):
 
         today = datetime.now(ZoneInfo("Asia/Colombo")).date().isoformat()
         event_key = f"low-stock:{today}"
-        already_sent = supabase.table("notifications").select("id").eq("event_key", event_key).execute().data or []
-        if already_sent:
-            return {"checked": len(materials), "alerts_sent": 0}
 
-        names = ", ".join(str(m.get("name") or "Material") for m in low[:5])
-        more = f" and {len(low) - 5} more" if len(low) > 5 else ""
-        create_notifications([{
+        def summary(rows):
+            names = ", ".join(str(m.get("name") or "Material") for m in rows[:5])
+            more = f" and {len(rows) - 5} more" if len(rows) > 5 else ""
+            return f"{len(rows)} materials are below their minimum level: {names}{more}."
+
+        notifications = [{
             "target_role": "super_admin",
             "title": "LOW STOCK ALERT",
-            "message": f"{len(low)} materials are below their minimum level: {names}{more}.",
+            "message": summary(low),
             "type": "general",
             "event_key": event_key,
-        }])
-        return {"checked": len(materials), "alerts_sent": 1}
+        }]
+        # Each project manager also gets one daily alert for their own project.
+        by_project = {}
+        for m in low:
+            if m.get("project_id"):
+                by_project.setdefault(m["project_id"], []).append(m)
+        if by_project:
+            try:
+                projects = supabase.table("projects").select("id,name,pm_id").in_("id", list(by_project)).execute().data or []
+            except Exception:
+                projects = []
+            for project in projects:
+                if not project.get("pm_id"):
+                    continue
+                notifications.append({
+                    "project_id": project["id"],
+                    "target_role": "pm",
+                    "target_user_id": project["pm_id"],
+                    "title": f"LOW STOCK: {project.get('name') or 'Project'}",
+                    "message": summary(by_project[project["id"]]),
+                    "type": "general",
+                    "event_key": f"low-stock:{project['id']}:{today}",
+                })
+        keys = [n["event_key"] for n in notifications]
+        sent = supabase.table("notifications").select("event_key").in_("event_key", keys).execute().data or []
+        already = {row.get("event_key") for row in sent}
+        notifications = [n for n in notifications if n["event_key"] not in already]
+        if notifications:
+            create_notifications(notifications)
+        return {"checked": len(materials), "alerts_sent": len(notifications)}
     except HTTPException:
         raise
     except Exception as e:

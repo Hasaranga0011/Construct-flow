@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from uuid import UUID
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 from core.database import client_for_token
 from core.security import get_current_user, require_manager_or_admin
 
@@ -139,6 +139,13 @@ class RequestReview(BaseModel):
     supplier_id: Optional[str] = None
     unit_price: float = Field(default=0, ge=0, allow_inf_nan=False)
     expected_date: Optional[date] = None
+
+    @field_validator("expected_date")
+    @classmethod
+    def delivery_not_past(cls, value):
+        if value is not None and value < datetime.now(ZoneInfo("Asia/Colombo")).date():
+            raise ValueError("Expected delivery date cannot be in the past")
+        return value
 
 
 @router.post("/material-requests/{request_id}/review")

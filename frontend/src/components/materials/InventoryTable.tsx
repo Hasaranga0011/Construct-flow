@@ -14,6 +14,7 @@ const InventoryRow = ({
   quantity,
   unit,
   stockLevel,
+  minimum,
   status,
   time,
   isMobile,
@@ -23,6 +24,7 @@ const InventoryRow = ({
   quantity: string,
   unit: string,
   stockLevel: number,
+  minimum?: number,
   status: string,
   time: string
   isMobile:boolean;
@@ -83,7 +85,7 @@ const InventoryRow = ({
             style={{ width: `${Math.max(0, Math.min(100, stockLevel))}%` }}
           />
         </View>
-        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px] mt-1">{Math.round(stockLevel)}%</Text>
+        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px] mt-1">{minimum !== undefined ? `Min ${minimum} ${unit}` : `${Math.round(stockLevel)}%`}</Text>
       </View>
 
       {/* Status */}
@@ -186,7 +188,7 @@ export const InventoryTable = ({ refreshTrigger = 0, searchQuery = '', projectId
           <SortableHeader sort={tableSort} column="Material Name" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/5 text-xs font-semibold text-gray-500 uppercase">Material Name</SortableHeader>
           <SortableHeader sort={tableSort} column="Project ID" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/5 text-xs font-semibold text-gray-500 uppercase">Project ID</SortableHeader>
           <SortableHeader sort={tableSort} column="Quantity" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/6 text-xs font-semibold text-gray-500 uppercase">Quantity</SortableHeader>
-          <SortableHeader sort={tableSort} column="Stock Level" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/6 text-xs font-semibold text-gray-500 uppercase">Stock Level</SortableHeader>
+          <SortableHeader sort={tableSort} column="Stock Level" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/6 text-xs font-semibold text-gray-500 uppercase">Stock vs minimum</SortableHeader>
           <SortableHeader sort={tableSort} column="Status" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-1/6 text-xs font-semibold text-gray-500 uppercase">Status</SortableHeader>
           <SortableHeader sort={tableSort} column="Last Updated" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="flex-1 text-xs font-semibold text-gray-500 uppercase text-right">Last Updated</SortableHeader>
         </View>
@@ -222,6 +224,7 @@ export const InventoryTable = ({ refreshTrigger = 0, searchQuery = '', projectId
                 quantity={`${globalStock}`}
                 unit={m.unit || ''}
                 stockLevel={pct}
+                minimum={m.minimum_threshold ?? 0}
                 status={badgeStatus}
                 time={m.last_updated ? new Date(m.last_updated).toLocaleDateString() : 'N/A'}
               />

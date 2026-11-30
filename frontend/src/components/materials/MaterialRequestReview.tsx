@@ -5,6 +5,7 @@ import { Button, Card, EmptyState, FormField, FormModal, InlineNotice, LoadingSt
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import { validReportDate } from '@/utils/siteWorkflow';
+import { colomboToday } from '@/utils/procurement';
 
 type RequestRow = { id: string; project_id: string; item_name: string; quantity: number; unit: string; status: string; boq_rate?: number | null };
 type Supplier = { id: string; full_name: string; project_id: string };
@@ -37,6 +38,7 @@ export function MaterialRequestReview({projectId = '',onChanged}: {projectId?: s
     if(approve&&(!supplier||!price.trim()||!Number.isFinite(Number(price))||Number(price)<0||!validReportDate(date))){
       setError('Choose an assigned supplier and enter a unit price and valid delivery date.');return;
     }
+    if(approve&&date<colomboToday()){setError('Expected delivery date cannot be in the past.');return;}
     setBusy(true);setError('');setMessage('');
     try{
       await api.post(`/workflow/material-requests/${selected.id}/review`,{approve,supplier_id:approve?supplier:null,unit_price:approve?Number(price):0,expected_date:approve?date:null});
