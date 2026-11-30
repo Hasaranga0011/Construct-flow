@@ -438,7 +438,23 @@ def generate_staff_salary(payload: StaffSalaryRequest, current_user: dict = Depe
         raise HTTPException(422,'Salary cannot be generated for a future month')
     if payload.deduction and not payload.reason.strip():
         raise HTTPException(422,'A deduction reason is required')
+    if payload.deduction and len(payload.reason.strip()) < 3:
+        raise HTTPException(422,'Enter a clear deduction reason (at least 3 characters)')
     client=client_for_token(current_user['token'])
+    # Salary is paid only for months the project was running.
+    import calendar
+    month_end = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+    try:
+        rows = client.table('projects').select('start_date,end_date').eq('id', payload.project_id).execute().data or []
+    except Exception:
+        rows = []
+    if rows:
+        start = str(rows[0].get('start_date') or '')[:10]
+        end = str(rows[0].get('end_date') or '')[:10]
+        if start and month_end.isoformat() < start:
+            raise HTTPException(422, f'This month is before the project started ({start}). Choose a month from the project start onwards.')
+        if end and month.isoformat() > end:
+            raise HTTPException(422, f'This month is after the project end date ({end}).')
     try:
         return client.rpc('create_staff_salary',{'p_employee_id':payload.user_id,'p_project_id':payload.project_id,'p_month':month.isoformat(),'p_deduction':payload.deduction,'p_reason':payload.reason.strip()}).execute().data
     except Exception as exc:
