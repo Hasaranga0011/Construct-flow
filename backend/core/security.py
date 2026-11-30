@@ -13,6 +13,9 @@ def normalize_role(value):
 
 import time
 
+_NETWORK_ERRORS = (httpx.HTTPError, OSError, TimeoutError)
+AUTH_SERVICE_UNAVAILABLE = "The server could not reach the sign-in service. Check the internet connection and try again."
+
 _TOKEN_CACHE = {}
 _TOKEN_CACHE_TTL = 300  # seconds
 
@@ -50,6 +53,8 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
             # Authorization comes from the protected profile, never editable user metadata.
             profile_response = client_for_token(token).table("profiles").select("role,is_approved").eq("id", user_response.user.id).single().execute()
             role = normalize_role(profile_response.data.get("role") if profile_response.data else None)
+        except _NETWORK_ERRORS as network_err:
+            raise HTTPException(status_code=503, detail=AUTH_SERVICE_UNAVAILABLE) from network_err
         except Exception as profile_err:
             raise HTTPException(status_code=403, detail="An authorized profile is required") from profile_err
         if role not in {"super_admin", "pm", "site_manager", "worker", "client", "supplier"}:
@@ -66,8 +71,11 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
         return user_data
     except HTTPException:
         raise
+    except _NETWORK_ERRORS as e:
+        print("Auth service unreachable:", type(e).__name__)
+        raise HTTPException(status_code=503, detail=AUTH_SERVICE_UNAVAILABLE) from e
     except Exception as e:
-        print("Auth Error:", e)
+        print("Auth Error:", type(e).__name__, e)
         raise HTTPException(status_code=401, detail="Could not validate credentials")
 
 def require_admin(current_user: dict = Depends(get_current_user)):

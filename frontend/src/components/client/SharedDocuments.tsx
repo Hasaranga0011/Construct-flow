@@ -1,9 +1,11 @@
 import React from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Pressable, Linking } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../../lib/supabase';
 
-const DocumentRow = ({ filename, project, time }: { filename: string, project: string, time: string }) => {
+const secureLink = (value?: string | null) => { const link = (value || '').trim(); return /^https:\/\//i.test(link) ? link : ''; };
+
+const DocumentRow = ({ filename, project, time, link }: { filename: string, project: string, time: string, link: string }) => {
   return (
     <View className="flex-row items-center justify-between py-3 border-b border-gray-50">
       <View className="flex-row items-center flex-1">
@@ -16,6 +18,11 @@ const DocumentRow = ({ filename, project, time }: { filename: string, project: s
         </View>
       </View>
       <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs ml-2">{time}</Text>
+      {link ? (
+        <Pressable accessibilityRole="link" accessibilityLabel={`Open ${filename}`} hitSlop={8} onPress={() => { void Linking.openURL(link).catch(() => undefined); }} className="ml-3 px-3 py-1.5 rounded-md bg-orange-50">
+          <Text maxFontSizeMultiplier={1.3} className="text-brand-orange text-xs font-bold">Open</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 };
@@ -38,7 +45,7 @@ export const SharedDocuments = ({ refreshTrigger = 0 }: { refreshTrigger?: numbe
         const { data, error } = await supabase
           .from('shared_documents')
           .select(`
-            id, filename, created_at,
+            id, name, filename, file_name, url, file_url, created_at,
             projects(name)
           `)
           .order('created_at', { ascending: false })
@@ -85,7 +92,8 @@ export const SharedDocuments = ({ refreshTrigger = 0 }: { refreshTrigger?: numbe
           documents.map(doc => (
             <DocumentRow 
               key={doc.id}
-              filename={doc.filename} 
+              filename={doc.name || doc.filename || doc.file_name || 'Project document'} 
+              link={secureLink(doc.url || doc.file_url)} 
               project={doc.projects?.name || 'Unknown Project'} 
               time={getTimeAgo(doc.created_at)} 
             />
