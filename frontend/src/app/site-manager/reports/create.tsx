@@ -293,23 +293,25 @@ export default function CreateSiteReportPage() {
 
             {/* Work completed */}
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-1.5">Work Completed Today <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-500">*</Text></Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="flex-row mb-2">
+            {/* Chips wrap onto new lines, so every template is visible on web and phone without sideways scrolling. */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} className="mb-2">
               {WORK_TEMPLATES.map(tag => (
                 <Pressable
                   key={tag}
-                  onPress={() => setWorkCompleted(prev => prev.trim() ? `${prev.trim()}\n• ${tag}: ` : `• ${tag}: `)}
-                  className="mr-2 px-3 py-1.5 rounded-full bg-gray-100 border border-gray-200"
+                  accessibilityRole="button"
+                  onPress={() => { setWorkCompleted(prev => prev.trim() ? `${prev.trim()}\n• ${tag}: ` : `• ${tag}: `); setErrors(prev => ({ ...prev, workCompleted: '' })); }}
+                  className="px-3 py-1.5 rounded-full bg-gray-100 border border-gray-200"
                 >
                   <Text className="text-xs font-medium text-gray-700">+ {tag}</Text>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
             <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
               className={`border ${errors.workCompleted ? 'border-red-400' : 'border-gray-300'} rounded-xl p-3 mb-5 text-brand-text bg-gray-50 min-h-[110px]`}
               multiline
               textAlignVertical="top"
               value={workCompleted}
-              onChangeText={setWorkCompleted}
+              onChangeText={value => { setWorkCompleted(value); if (value.trim() && errors.workCompleted) setErrors(prev => ({ ...prev, workCompleted: '' })); }}
               placeholder="Describe the work completed today in detail..."
             />
             {errors.workCompleted && <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-500 text-xs -mt-4 mb-3">{errors.workCompleted}</Text>}
@@ -459,17 +461,21 @@ export default function CreateSiteReportPage() {
 
             <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Quick Select Material</Text>
             <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project's stock and are deducted from it when you submit the report.</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-3">
+            {/* Wrapped list with its own scroll, so long BOQ material lists stay reachable on web. */}
+            <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 180 }} className="mb-3">
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {projectMaterials.map(m => (
                 <Pressable
                   key={m.name}
+                  accessibilityRole="button"
                   style={{minHeight:44,justifyContent:'center',maxWidth:Math.min(408,Math.max(0,width-72))}}
                   onPress={() => { setMatName(m.name); setMatUnit(m.unit); setMatMaterialId(m.id); }}
-                  className={`mr-2 px-3 py-1.5 rounded-full border ${matName === m.name ? 'bg-brand-orange border-brand-orange' : 'bg-gray-50 border-gray-200'}`}
+                  className={`px-3 py-1.5 rounded-full border ${matName === m.name ? 'bg-brand-orange border-brand-orange' : 'bg-gray-50 border-gray-200'}`}
                 >
                   <Text className={`text-xs font-semibold ${matName === m.name ? 'text-white' : 'text-gray-700'}`}>{m.name}{m.id ? ` (${m.stock ?? 0} ${m.unit})` : ''}</Text>
                 </Pressable>
               ))}
+              </View>
             </ScrollView>
 
             <Text className="text-xs font-bold text-gray-700 mb-1">Material Name</Text>
