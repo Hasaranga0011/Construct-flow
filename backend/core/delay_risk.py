@@ -136,7 +136,8 @@ def compute_rule_based_delay_risk(project_id, project_name, milestones=None, pur
         row['effective_weight'] = round(effective * 100, 4)
         row['contribution'] = round(row['score'] * effective, 4) if row['score'] is not None else None
     raw_score = sum(r['contribution'] or 0 for r in components.values()) if available_weight else None
-    score = round(raw_score, 1) if raw_score is not None else None
+    # Thesis Section 4.4.3: the index is kept between 5 and 98 (never a certain 0 or 100).
+    score = round(min(98.0, max(5.0, raw_score)), 1) if raw_score is not None else None
     level = 'Insufficient data' if score is None else 'High' if score >= 60 else 'Moderate' if score >= 30 else 'Low'
     missing = [r['label'] for r in components.values() if r['score'] is None]
     return {'project_id': project_id, 'project_name': project_name, 'delay_risk': score, 'risk_level': level,

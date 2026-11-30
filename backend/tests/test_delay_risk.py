@@ -37,14 +37,14 @@ def test_no_evidence_is_insufficient_not_a_fabricated_baseline():
 def test_milestones_use_lateness_and_denominator(overdue_days,total,expected):
     rows=[{'due_date':TODAY-timedelta(days=overdue_days)}]+[{'due_date':TODAY+timedelta(days=1)}]*(total-1)
     result=assessment(milestones=rows)
-    assert result['delay_risk']==round(expected,1)
+    assert result['delay_risk']==round(min(98,max(5,expected)),1)
     assert result['components'][1]['effective_weight']==100
 
 
 def test_completed_cancelled_and_due_today_do_not_add_overdue_risk():
     result=assessment(milestones=[{'due_date':TODAY-timedelta(days=90),'status':'Completed'},
         {'due_date':TODAY-timedelta(days=90),'completion_percentage':100},{'status':'Cancelled'}, {'due_date':TODAY}])
-    assert result['delay_risk']==0 and result['milestone_overdue_count']==0
+    assert result['delay_risk']==5 and result['milestone_overdue_count']==0
 
 
 def test_missing_open_milestone_dates_are_not_assumed_on_time():
@@ -56,7 +56,7 @@ def test_missing_open_milestone_dates_are_not_assumed_on_time():
 @pytest.mark.parametrize('days,expected',[(1,100/14),(7,50),(14,100),(60,100)])
 def test_procurement_normalizes_lateness(days,expected):
     result=assessment(purchase_orders=[{'status':'Confirmed','expected_date':TODAY-timedelta(days=days)}])
-    assert result['delay_risk']==round(expected,1)
+    assert result['delay_risk']==round(min(98,max(5,expected)),1)
 
 
 def test_counteroffers_have_25_percent_signal_without_double_counting():
@@ -65,14 +65,14 @@ def test_counteroffers_have_25_percent_signal_without_double_counting():
 
 
 def test_closed_orders_excluded_and_missing_expected_dates_not_zero_risk():
-    assert assessment(purchase_orders=[{'status':'Rejected'},{'status':'Delivered'},{'status':'Cancelled'}])['delay_risk']==0
+    assert assessment(purchase_orders=[{'status':'Rejected'},{'status':'Delivered'},{'status':'Cancelled'}])['delay_risk']==5
     assert assessment(purchase_orders=[{'status':'Confirmed'}])['delay_risk'] is None
 
 
 @pytest.mark.parametrize('overrun,level',[(0,'Low'),(9,'Low'),(10,'Moderate'),(19,'Moderate'),(20,'High'),(100,'High')])
 def test_levels_and_cost_forecast(overrun,level):
     result=assessment(total_budget=100,spent_cost=(100+overrun)*.5,completion_percentage=50)
-    assert result['delay_risk']==min(100,overrun*3)
+    assert result['delay_risk']==min(98,max(5,overrun*3))
     assert result['risk_level']==level
 
 
@@ -171,3 +171,9 @@ def test_scheduled_alert_uses_high_threshold_and_targets_only_assigned_pm(monkey
     pm=next(row for row in notices if row['target_role']=='pm')
     assert pm['target_user_id']=='assigned-pm' and pm['project_id']=='p'
     assert 'probability' not in pm['message'] and '60/100' in pm['message']
+
+
+def test_index_is_kept_between_5_and_98():
+    """Thesis Section 4.4.3: the delay index never reports certainty (0 or 100)."""
+    high = assessment(total_budget=100, spent_cost=100, completion_percentage=10)
+    assert high['delay_risk'] == 98

@@ -251,7 +251,7 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
               Cost Intelligence &amp; Analytics
             </Text>
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 dark:text-gray-400 text-xs md:text-sm leading-relaxed max-w-2xl">
-              Real-world cost benchmarks, model accuracy tracking, and proactive project risk intelligence calibrated against verified completed projects.
+              Exploratory cost estimates (random forest + bottom-up), model accuracy against a rate baseline, and rule-based project delay risk.
             </Text>
           </View>
           <View className={`flex-row gap-2 ${isMobile ? 'w-full' : 'ml-4 self-start'}`}>
@@ -318,7 +318,7 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
             </View>
             <View>
               <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Cost Estimator</Text>
-              <Text className="text-base font-bold text-brand-text dark:text-white" numberOfLines={1}>
+              <Text className="text-base font-bold text-brand-text dark:text-white" numberOfLines={2}>
                 {insights?.cost_ml_ready ? insights.active_model : 'Bottom-up estimate only'}
               </Text>
               <Text className="text-[11px] text-gray-400 dark:text-gray-500 mt-1" numberOfLines={2}>
