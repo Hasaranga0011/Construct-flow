@@ -22,6 +22,49 @@ router = APIRouter(
     dependencies=[Depends(require_manager_or_admin)]
 )
 
+STATUS_SCOPES = {"projects", "orders", "payroll"}
+STATUS_SCOPE_FOR_REPORT = {"overview": "projects", "projects": "projects", "materials": "orders", "payroll": "payroll"}
+
+
+def _number(value) -> Optional[float]:
+    try:
+        return None if value is None or value == "" else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stock_health(material: Dict[str, Any]) -> str:
+    current = _number(material.get("current_stock"))
+    minimum = _number(material.get("minimum_threshold"))
+    if current is None:
+        return "Missing stock"
+    if current <= 0:
+        return "Out of stock"
+    if minimum is None:
+        return "Missing threshold"
+    return "Low stock" if current < minimum else "Within threshold"
+
+
+def _qty(value) -> Any:
+    number = _number(value)
+    if number is None:
+        return "—"
+    return int(number) if number.is_integer() else round(number, 2)
+
+
+def _slip_amount(slip: Dict[str, Any]) -> float:
+    for key in ("total_amount", "total_pay", "net_pay", "total_payout"):
+        number = _number(slip.get(key))
+        if number is not None:
+            return number
+    return 0.0
+
+
+def _matches(search: Optional[str], *values) -> bool:
+    term = (search or "").strip().lower()
+    return not term or term in " ".join(str(v or "") for v in values).lower()
+
+
 _REPORT_READS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="report-read")
 
 
@@ -122,6 +165,7 @@ def get_management_report(
     projects: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    status_scope: Optional[str] = Query(None),
     current_user: Optional[dict] = Depends(get_current_user),
 ):
     client = get_auth_client(request)
@@ -190,10 +234,16 @@ def get_management_report(
             all_issues = [i for i in all_issues if _is_in_date_range(i.get("created_at") or i.get("date"), dt_from, dt_to)]
 
         # Filter by status if provided
+        # The status filter belongs to one register: project status, order status or salary-slip status.
         if status_str and status_str.lower() != "all":
-            all_projects = [p for p in all_projects if str(p.get("status") or "").lower() == status_str.lower()]
-            all_orders = [o for o in all_orders if str(o.get("status") or "").lower() == status_str.lower()]
-            all_payroll = [p for p in all_payroll if str(p.get("status") or "").lower() == status_str.lower()]
+            wanted = status_str.lower()
+            scope_name = status_scope if isinstance(status_scope, str) and status_scope in STATUS_SCOPES else None
+            if scope_name in (None, "projects"):
+                all_projects = [p for p in all_projects if str(p.get("status") or "").lower() == wanted]
+            if scope_name in (None, "orders"):
+                all_orders = [o for o in all_orders if str(o.get("status") or "").lower() == wanted]
+            if scope_name in (None, "payroll"):
+                all_payroll = [p for p in all_payroll if str(p.get("status") or "").lower() == wanted]
 
         result = {
             "projects": all_projects,
@@ -266,16 +316,31 @@ def export_reports(
         projects=projects,
         status=status,
         search=search,
+        status_scope=STATUS_SCOPE_FOR_REPORT.get(report_type),
         current_user=current_user,
     )
 
     projects_list = data.get("projects", [])
     project_map = {p["id"]: p.get("name", f"Project {p['id'][:8]}") for p in projects_list}
+    people_map = {p.get("id"): p.get("full_name") for p in data.get("people", []) if p.get("id")}
+    worker_name = lambda slip: people_map.get(slip.get("worker_id")) or "Unknown worker"
+    search_text = search.strip() if isinstance(search, str) else ""
+    if search_text:
+        if report_type in ("overview", "projects"):
+            projects_list = [p for p in projects_list if _matches(search_text, p.get("name"), p.get("location"), people_map.get(p.get("pm_id")))]
+        elif report_type == "materials":
+            data["materials"] = [m for m in data.get("materials", []) if _matches(search_text, m.get("name"), m.get("unit"))]
+            data["orders"] = [o for o in data.get("orders", []) if _matches(search_text, o.get("po_number"), o.get("supplier_name"), project_map.get(o.get("project_id")))]
+        elif report_type == "payroll":
+            data["payroll"] = [s for s in data.get("payroll", []) if _matches(search_text, worker_name(s), project_map.get(s.get("project_id")), s.get("id"))]
 
     # Build human-readable filter description
     date_part = f"{format_date_str(from_date)} to {format_date_str(to_date)}" if from_date or to_date else "All dates"
     proj_part = f"{len(req_project_ids)} project(s) selected" if req_project_ids else "All projects"
-    filters_desc = f"Period: {date_part} | Projects: {proj_part} | Scope: {breakdown}"
+    status_part = f" | Status: {status}" if status and status.lower() != "all" else ""
+    search_part = f" | Search: {search_text}" if search_text else ""
+    scope_label = "Combined" if breakdown == "combined" else "Per project"
+    filters_desc = f"Period: {date_part} | Projects: {proj_part} | Layout: {scope_label}{status_part}{search_part}"
 
     # Build Project Sections according to report_type
     sections: List[Dict[str, Any]] = []
@@ -339,52 +404,55 @@ def export_reports(
         title = "Materials Inventory & Procurement Report"
         materials = data.get("materials", [])
         orders = data.get("orders", [])
+        low = [m for m in materials if _stock_health(m) in ("Low stock", "Out of stock")]
         summary_metrics = {
             "Total Stock Items": len(materials),
+            "Need Replenishment": len(low),
             "Purchase Orders": len(orders),
             "Open Orders": sum(1 for o in orders if str(o.get("status") or "").lower() not in ("delivered", "received", "cancelled")),
         }
 
+        def material_row(m, with_project):
+            row = [m.get("name") or "—"]
+            if with_project:
+                row.append(project_map.get(m.get("project_id"), "—"))
+            return row + [m.get("unit") or "—", _qty(m.get("current_stock")), _qty(m.get("minimum_threshold")), _stock_health(m)]
+
+        sort_key = lambda m: (_stock_health(m) not in ("Out of stock", "Low stock"), project_map.get(m.get("project_id"), ""), str(m.get("name") or "").lower())
+        po_value = lambda o: _number(o.get("total_price")) if _number(o.get("total_price")) is not None else (_number(o.get("total_amount")) or 0.0)
         if breakdown == "combined":
-            headers = ["Material", "Project", "Quantity / Stock", "Status", "Unit"]
-            rows = [
-                [m.get("name", "—"), project_map.get(m.get("project_id"), "—"), m.get("quantity", "—"), m.get("status", "—"), m.get("unit", "units")]
-                for m in materials
-            ]
             sections.append({
                 "project_name": "Inventory (All Projects)",
-                "headers": headers,
-                "rows": rows,
+                "headers": ["Material", "Project", "Unit", "On hand", "Minimum", "Stock health"],
+                "rows": [material_row(m, True) for m in sorted(materials, key=sort_key)],
             })
-            po_headers = ["PO Number", "Project", "Supplier", "Status", "Total Amount (LKR)", "Expected Delivery"]
-            po_rows = [
-                [o.get("po_number", "—"), project_map.get(o.get("project_id"), "—"), o.get("supplier_name", "—"), o.get("status", "—"), float(o.get("total_price") if o.get("total_price") is not None else o.get("total_amount") or 0), format_date_str(o.get("expected_date"))]
-                for o in orders
-            ]
             sections.append({
                 "project_name": "Purchase Orders (All Projects)",
-                "headers": po_headers,
-                "rows": po_rows,
+                "headers": ["PO Number", "Project", "Supplier", "Status", "Total Amount (LKR)", "Expected Delivery"],
+                "rows": [[o.get("po_number") or "—", project_map.get(o.get("project_id"), "—"), o.get("supplier_name") or "—", o.get("status") or "—", po_value(o), format_date_str(o.get("expected_date"))] for o in orders],
                 "currency_cols": [4],
             })
         else:
             for p in projects_list:
-                p_materials = [m for m in materials if m.get("project_id") == p["id"]]
-                headers = ["Material", "Quantity", "Stock Level", "Status"]
-                rows = [
-                    [m.get("name", "—"), m.get("quantity", "—"), f"{m.get('stock_level', 0)}%", m.get("status", "—")]
-                    for m in p_materials
-                ]
+                p_materials = sorted([m for m in materials if m.get("project_id") == p["id"]], key=sort_key)
+                p_orders = [o for o in orders if o.get("project_id") == p["id"]]
                 sections.append({
                     "project_name": p.get("name", f"Project {p['id'][:8]}"),
-                    "headers": headers,
-                    "rows": rows,
+                    "headers": ["Material", "Unit", "On hand", "Minimum", "Stock health"],
+                    "rows": [material_row(m, False) for m in p_materials],
                 })
+                if p_orders:
+                    sections.append({
+                        "project_name": f"{p.get('name', 'Project')} - Purchase Orders",
+                        "headers": ["PO Number", "Supplier", "Status", "Total Amount (LKR)", "Expected Delivery"],
+                        "rows": [[o.get("po_number") or "—", o.get("supplier_name") or "—", o.get("status") or "—", po_value(o), format_date_str(o.get("expected_date"))] for o in p_orders],
+                        "currency_cols": [3],
+                    })
 
     elif report_type == "payroll":
         title = "Payroll & Workforce Cost Report"
         slips = data.get("payroll", [])
-        total_p = sum(float(s.get("net_pay") or s.get("total_amount") or 0) for s in slips)
+        total_p = sum(_slip_amount(s) for s in slips)
         summary_metrics = {
             "Total Slips": len(slips),
             "Total Payroll": format_lkr(total_p),
@@ -392,15 +460,15 @@ def export_reports(
             "Pending Slips": sum(1 for s in slips if str(s.get("status") or "").lower() == "pending"),
         }
 
-        headers = ["Worker ID", "Project", "Period Start", "Period End", "Status", "Amount (LKR)"]
+        headers = ["Worker", "Project", "Period Start", "Period End", "Status", "Amount (LKR)"]
         rows = [
             [
-                s.get("worker_id", "—"),
+                worker_name(s),
                 project_map.get(s.get("project_id"), "General"),
                 format_date_str(s.get("period_start")),
                 format_date_str(s.get("period_end")),
                 s.get("status", "—"),
-                float(s.get("net_pay") or s.get("total_amount") or 0),
+                _slip_amount(s),
             ]
             for s in slips
         ]

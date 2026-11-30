@@ -15,6 +15,8 @@ import { supabase } from '../../lib/supabase';
 import { AutoFitText } from '../common/AutoFitText';
 
 type Kind = 'overview' | 'projects' | 'materials' | 'payroll';
+// Each report's status filter applies to one register only.
+const statusScope: Record<Kind, string> = { overview: 'projects', projects: 'projects', materials: 'orders', payroll: 'payroll' };
 const titles: Record<Kind, string> = { overview: 'Management Reports', projects: 'Project Performance', materials: 'Inventory & Procurement', payroll: 'Payroll & Workforce Cost' };
 const descriptions: Record<Kind, string> = {
   overview: 'Portfolio health, operational exposure and the decisions that need attention.',
@@ -94,6 +96,7 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
       if (filterValues?.toDate) params.to_date = filterValues.toDate;
       if (filterValues?.selectedProjectIds?.length) params.projects = filterValues.selectedProjectIds.join(',');
       if (filterValues?.status && filterValues.status !== 'All') params.status = filterValues.status;
+      if (filterValues?.breakdown) params.breakdown = filterValues.breakdown;
       if (search.trim()) params.search = search.trim();
 
       const msg = await deliverServerExport({
@@ -128,9 +131,9 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
     if (filterValues?.fromDate) params.from_date = filterValues.fromDate;
     if (filterValues?.toDate) params.to_date = filterValues.toDate;
     if (filterValues?.selectedProjectIds?.length) params.projects = filterValues.selectedProjectIds.join(',');
-    if (filterValues?.status && filterValues.status !== 'All') params.status = filterValues.status;
-    if (search.trim()) params.search = search.trim();
+    if (filterValues?.status && filterValues.status !== 'All') { params.status = filterValues.status; params.status_scope = statusScope[kind]; }
 
+    // Search is applied on screen, so typing does not reload the report or reset the search box.
     api.reports.management(params).then((result: ManagementReport) => {
       if (alive) {
         setData(result);
@@ -148,7 +151,7 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
       .catch((e: Error) => { if (alive) { setError(e.message || 'Unable to load reports.'); setData(null); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [refresh, filterValues, search]);
+  }, [refresh, filterValues, kind]);
   const projects = data?.projects ?? [], materials = data?.materials ?? [], orders = data?.orders ?? [], slips = data?.payroll ?? [];
   const names = Object.fromEntries((data?.people ?? []).map(p => [p.id, p.full_name || p.id]));
   const projectNames = Object.fromEntries(projects.map(p => [p.id, text(p.name)]));
@@ -160,7 +163,9 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
   const scope = month === 'all' ? 'All periods' : month;
   const matches = (...values: unknown[]) => values.map(value => text(value, '')).join(' ').toLowerCase().includes(search.trim().toLowerCase());
   const projectRows = projects.filter(p => matches(p.name, p.location, names[text(p.pm_id, '')]) && (filter === 'All' || (filter === 'Over budget' ? overBudget(p) : filter === 'Overdue' ? overdueProject(p, today) : projectFlags(p, today).length > 0))).sort((a, b) => projectFlags(b, today).length - projectFlags(a, today).length || text(a.name).localeCompare(text(b.name)));
-  const materialRows = materials.filter(m => matches(m.name, m.unit) && (filter === 'All' || (filter === 'Replenish' ? ['Out of stock', 'Low stock'].includes(stockFlag(m)) : stockFlag(m).startsWith('Missing'))));
+  const needsStock = (m: ReportRow) => ['Out of stock', 'Low stock'].includes(stockFlag(m));
+  const materialRows = materials.filter(m => matches(m.name, m.unit, projectName(m)) && (filter === 'All' || (filter === 'Replenish' ? needsStock(m) : stockFlag(m).startsWith('Missing'))))
+    .sort((a, b) => Number(needsStock(b)) - Number(needsStock(a)) || projectName(a).localeCompare(projectName(b)) || text(a.name).localeCompare(text(b.name)));
   const orderRows = orders.filter(o => matches(o.po_number, o.supplier_name, projectName(o))).sort((a, b) => Number(lateOrder(b, today)) - Number(lateOrder(a, today)));
   const payrollRows = monthSlips.filter(p => matches(workerName(p), projectName(p), p.id) && (filter === 'All' || (filter === 'Paid' ? paidPay(p) : filter === 'Pending' ? pendingPay(p) : !paidPay(p) && !pendingPay(p))));
   const budget = sumKnown(projects, p => numeric(p.total_budget));
@@ -174,8 +179,8 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
   const missing = projects.filter(p => numeric(p.total_budget) === null || numeric(p.spent_cost) === null || !dateKey(p.end_date)).length + materials.filter(m => stock(m) === null || threshold(m) === null).length + slips.filter(p => amount(p) === null || !dateKey(p.period_start)).length;
   const projectHeaders = ['Project', 'Manager', 'Status / progress', 'Budget', 'Recorded spend', 'Budget remaining', 'Planned finish', 'Review flags'];
   const projectCells = projectRows.map(p => { const b = numeric(p.total_budget), s = numeric(p.spent_cost), progress = numeric(p.completion_percentage); return [text(p.name), names[text(p.pm_id, '')] || text(p.pm_id, 'Unassigned'), `${text(p.status)} / ${progress === null ? 'No progress data' : `${progress}%`}`, money(b), money(s), money(b === null || s === null ? null : b - s), dateKey(p.end_date) || 'Not recorded', projectFlags(p, today).join(', ') || 'No rule-based flags']; });
-  const materialHeaders = ['Material', 'Unit', 'On hand', 'Minimum', 'Shortfall to minimum', 'Stock health'];
-  const materialCells = materialRows.map(m => [text(m.name), text(m.unit), text(stock(m)), text(threshold(m)), text(shortage(m)), stockFlag(m)]);
+  const materialHeaders = ['Material', 'Project', 'Unit', 'On hand', 'Minimum', 'Shortfall to minimum', 'Stock health'];
+  const materialCells = materialRows.map(m => [text(m.name), projectName(m), text(m.unit), text(stock(m)), text(threshold(m)), text(shortage(m)), stockFlag(m)]);
   const orderHeaders = ['Purchase order', 'Supplier', 'Project', 'Status', 'Order value', 'Expected delivery', 'Follow-up'];
   const orderCells = orderRows.map(o => [text(o.po_number, o.id), text(o.supplier_name), projectName(o), text(o.status), money(orderValue(o)), dateKey(o.expected_date) || 'Not recorded', lateOrder(o, today) ? 'Overdue delivery — contact supplier' : openOrder(o) ? 'Track delivery' : 'Review status']);
   const payrollHeaders = ['Worker', 'Project', 'Period start', 'Period end', 'Days', 'Overtime hours', 'Generated amount', 'Payment status'];
@@ -206,7 +211,7 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
     ['Overdue open orders', String(lateOrders.length)], ['Pending payroll - ' + scope, money(sumKnown(pending, amount))], ['Records missing key data', String(missing)],
   ], 'Project spend, purchase orders and payroll may overlap and must not be added together. Missing values are excluded, not assumed zero. No salary slips does not prove no wages are owed.');
   const projectSection = typedSection('Project decision register', projectHeaders, projectCells, [], [3, 4, 5], 'Filtered projects. Budget remaining is budget minus recorded spend, not a forecast. Overdue excludes completed and cancelled projects.');
-  const inventorySection = typedSection('Inventory replenishment register', materialHeaders, materialCells, [2, 3, 4], [], 'Filtered inventory. Shortfall is to the recorded minimum, not a demand forecast. Different units must not be added together.');
+  const inventorySection = typedSection('Inventory replenishment register', materialHeaders, materialCells, [3, 4, 5], [], 'Filtered inventory. Shortfall is to the recorded minimum, not a demand forecast. Different units must not be added together.');
   const procurementSection = typedSection('Purchase order follow-up', orderHeaders, orderCells, [], [4], 'Search-filtered purchase orders. Inventory health filters do not restrict this register. Open order value is not necessarily unpaid.');
   const payrollSection = typedSection('Salary-slip register', payrollHeaders, payrollCells, [4, 5], [6], 'Filtered salary slips. Payment status is recorded status, not proof of bank payment. Blank amounts are not recorded.');
   const documents = {
@@ -246,7 +251,7 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
           : kind === 'projects'
           ? ['All', 'active', 'planning', 'on_hold', 'completed', 'cancelled']
           : kind === 'materials'
-          ? ['All', 'ordered', 'received', 'pending', 'cancelled']
+          ? ['All', 'draft', 'pending', 'confirmed', 'pending delivery', 'delivered', 'received', 'rejected']
           : ['All', 'pending', 'paid', 'approved', 'rejected']
       }
       dateExplanation={
