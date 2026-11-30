@@ -69,6 +69,8 @@ def commercial_records(project_id: str, current_user: dict = Depends(get_current
 def create_commercial_record(project_id: str, payload: CommercialCreate, current_user: dict = Depends(require_manager_or_admin)):
     if not payload.description.strip() or (payload.kind == "payment" and not payload.due_date) or (payload.kind == "variation" and not (payload.title or "").strip()):
         raise HTTPException(422, "Complete the description, amount and required date or title")
+    if payload.kind == "payment" and payload.due_date < datetime.now(ZoneInfo("Asia/Colombo")).date():
+        raise HTTPException(422, "Payment due date cannot be in the past")
     return transition(client_for_token(current_user["token"]), "create_project_commercial_record", {
         "p_project_id": project_id, "p_kind": payload.kind, "p_data": payload.model_dump(mode="json", exclude_none=True),
     })

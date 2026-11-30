@@ -233,6 +233,9 @@ def get_boq_template(format: str = "csv", kind: str = "blank"):
     }
 
 
+MAX_BOQ_UPLOAD_BYTES = 5 * 1024 * 1024  # a BOQ workbook is normally well under 1 MB
+
+
 @router.post("/parse-boq")
 async def parse_boq_endpoint(
     file: Optional[UploadFile] = File(None),
@@ -245,10 +248,17 @@ async def parse_boq_endpoint(
         from core.project_boq import normalize_boq
 
         if file:
-            content = await file.read()
+            name = (file.filename or "boq.csv").lower()
+            if not name.endswith((".xlsx", ".xls", ".csv")):
+                raise HTTPException(status_code=415, detail="Upload the BOQ as an Excel (.xlsx, .xls) or CSV file.")
+            content = await file.read(MAX_BOQ_UPLOAD_BYTES + 1)
             if not content:
                 raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            if len(content) > MAX_BOQ_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="BOQ file is larger than 5 MB. Remove extra sheets or images and try again.")
             return normalize_boq(parse_boq_file(content, file.filename or "boq.csv"))
+        elif csv_data and len(csv_data.encode("utf-8")) > MAX_BOQ_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="BOQ text is larger than 5 MB.")
         elif csv_data and csv_data.strip():
             df = pd.read_csv(io.StringIO(csv_data), on_bad_lines="error", nrows=20001, keep_default_na=False)
             return normalize_boq(parse_boq_dataframe(df))
@@ -633,6 +643,15 @@ class MilestoneCreate(BaseModel):
 @router.post("/{project_id}/milestones")
 def create_milestone(project_id: str, payload: MilestoneCreate, current_user: dict = Depends(get_current_user)):
     supabase = authorized_project_client(project_id, current_user, write=True)
+    try:
+        project_rows = supabase.table("projects").select("start_date, end_date").eq("id", project_id).execute().data or []
+    except Exception:
+        project_rows = []  # the database still stores the milestone; the range check needs the project dates
+    if project_rows:
+        start, end = (str(project_rows[0].get(k) or "")[:10] for k in ("start_date", "end_date"))
+        due = payload.due_date.isoformat()
+        if (start and due < start) or (end and due > end):
+            raise HTTPException(status_code=422, detail=f"Milestone due date must be between the project start ({start}) and end ({end}) dates.")
     try:
         res = supabase.table("milestones").insert({
             "project_id": project_id,

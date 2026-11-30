@@ -4,6 +4,7 @@ import { pickSitePhoto } from '@/services/sitePhoto';
 import { PhotoCaptureModal } from '@/components/common/PhotoCaptureModal';
 import { validReportDate, validWorkerCount } from '@/utils/siteWorkflow';
 import { notify } from '@/utils/notify';
+import { colomboToday } from '@/utils/procurement';
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Platform, Image, Modal, useWindowDimensions } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
@@ -50,7 +51,7 @@ export default function CreateSiteReportPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
   // Form state
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(colomboToday());
   const [workCompleted, setWorkCompleted] = useState('');
   const [workerCount, setWorkerCount] = useState('');
   const [blockers, setBlockers] = useState('');
@@ -70,12 +71,9 @@ export default function CreateSiteReportPage() {
   const [matQty, setMatQty] = useState('');
   const [matUnit, setMatUnit] = useState('units');
 
-  const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const yesterdayIso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  }, []);
+  // Sri Lanka dates, so "Today" is correct before 5:30 AM as well.
+  const todayIso = useMemo(() => colomboToday(), []);
+  const yesterdayIso = useMemo(() => colomboToday(new Date(Date.now() - 24 * 60 * 60 * 1000)), []);
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -169,6 +167,7 @@ export default function CreateSiteReportPage() {
     if (!selectedProjectId) errs.project = 'Please select a project';
     if (!workCompleted.trim()) errs.workCompleted = 'Work completed is required';
     if (!validReportDate(date)) errs.date = 'Enter a valid date as YYYY-MM-DD';
+    else if (date > colomboToday()) errs.date = 'Report date cannot be in the future';
     if (!validWorkerCount(workerCount)) errs.workerCount = 'Enter a whole number of workers, zero or more';
     setErrors(errs);
     return Object.keys(errs).length === 0;

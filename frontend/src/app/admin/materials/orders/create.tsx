@@ -152,8 +152,12 @@ export default function AdminMaterialsOrdersCreatePage() {
   }, [selectedProject]);
 
   const handleCreateCatalogMaterial = async () => {
-    if (!newMatName.trim()) {
-      notify('Validation', 'Material name is required.');
+    if (!newMatName.trim() || !newMatUnit.trim()) {
+      notify('Validation', 'Material name and unit are required.');
+      return;
+    }
+    if (newMatName.trim().length > 200 || newMatUnit.trim().length > 50) {
+      notify('Validation', 'Keep the material name under 200 and the unit under 50 characters.');
       return;
     }
     setCreatingMaterial(true);

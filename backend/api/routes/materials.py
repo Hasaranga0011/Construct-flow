@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, Request, Depends
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from ..models import MaterialCreate, MaterialResponse
 from core.notification_helper import create_notifications, create_notification
 from core.database import get_auth_client, client_for_token
@@ -40,10 +40,17 @@ def create_material(material: MaterialCreate, request: Request, current_user: di
         raise HTTPException(status_code=500, detail=str(e))
 
 class MaterialCatalogItem(BaseModel):
-    name: str
-    unit: str = "Units"
-    category: str = "General"
-    reference_price: float = 0.0
+    name: str = Field(min_length=1, max_length=200)
+    unit: str = Field(default="Units", min_length=1, max_length=50)
+    category: str = Field(default="General", min_length=1, max_length=80)
+    reference_price: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+
+    @field_validator("name", "unit", "category")
+    @classmethod
+    def not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("Name, unit and category cannot be blank")
+        return value.strip()
 
 @router.get("/catalog")
 def get_material_catalog(request: Request):

@@ -162,7 +162,9 @@ def create_labour(labour: LabourCreate, current_user: dict = Depends(get_current
             raise HTTPException(403, 'This worker is not assigned to the selected project')
         site_id = worker.get('site_id') or sorted(site_scope)[0]
         if site_id not in site_scope:
-            raise HTTPException(403, 'This worker is assigned to a different physical site')
+            # workers.site_id still points to an earlier project after a reassignment.
+            # The worker is assigned to this project (checked above), so use this project's site.
+            site_id = sorted(site_scope)[0]
 
         now = datetime.now(timezone.utc)
         work_date = labour.work_date
@@ -488,6 +490,8 @@ def generate_salary(payload: SalaryGenerateRequest, current_user: dict = Depends
                 raise ValueError()
         except ValueError:
             raise HTTPException(status_code=422, detail="Choose a valid pay period")
+        if end > datetime.now(ZoneInfo("Asia/Colombo")).date():
+            raise HTTPException(status_code=422, detail="The pay period cannot end in the future. Generate salary for days already worked.")
         allowed = managed_project_ids(supabase, current_user)
         site_rows = supabase.table("sites").select("id,project_id").eq("id", payload.site_id).execute().data or []
         project_id = site_rows[0]["project_id"] if site_rows else payload.site_id

@@ -152,6 +152,11 @@ export default function AdminUsersEditPage() {
       return;
     }
 
+    if (selectedRole === 'worker' && dailyRate !== null && !(Number(dailyRate) > 0)) {
+      notify('Error', 'Daily rate must be more than Rs. 0. Leave it empty to use the BOQ trade rate.');
+      return;
+    }
+
     setSaving(true);
     try {
       const { error: profileError } = await (supabase.rpc as any)('update_user_role', {
