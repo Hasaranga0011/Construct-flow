@@ -61,7 +61,7 @@ def test_manual_entry_resolves_physical_site_and_selected_worker(monkeypatch,hou
     assert bool(client.writes[0]['check_out_time'])==(hours>0)
 
 
-@pytest.mark.parametrize('options,code',[({'assignment':'different'},403),({'has_site':False},409),({'worker_site':'foreign-site'},403),({'duplicate':True},409)])
+@pytest.mark.parametrize('options,code',[({'assignment':'different'},403),({'has_site':False},409),({'duplicate':True},409)])
 def test_manual_entry_rejects_foreign_assignment_missing_site_or_duplicate(monkeypatch,options,code):
     client=Client(**options)
     monkeypatch.setattr(labour,'client_for_token',lambda _:client)
@@ -88,3 +88,20 @@ def test_manual_entry_returns_valid_http_contract(monkeypatch):
     response=TestClient(app).post('/labour/',json=payload().model_dump(mode='json',by_alias=True))
     assert response.status_code==200, response.text
     assert response.json()['worker_id']=='worker-record' and response.json()['site_id']=='physical-site'
+
+
+def test_worker_moved_from_another_project_uses_this_projects_site(monkeypatch):
+    # workers.site_id still points to the earlier project's site; the project assignment decides.
+    client=Client(worker_site='foreign-site')
+    monkeypatch.setattr(labour,'client_for_token',lambda _:client)
+    monkeypatch.setattr(labour,'managed_project_ids',lambda *_:['project'])
+    result=labour.create_labour(payload(),USER)
+    assert result['site_id']=='physical-site' and client.writes[0]['site_id']=='physical-site'
+
+
+def test_moved_worker_still_needs_this_project_assignment(monkeypatch):
+    client=Client(worker_site='foreign-site',assignment='different')
+    monkeypatch.setattr(labour,'client_for_token',lambda _:client)
+    monkeypatch.setattr(labour,'managed_project_ids',lambda *_:['project'])
+    with pytest.raises(HTTPException) as error: labour.create_labour(payload(),USER)
+    assert error.value.status_code==403 and client.writes==[]

@@ -251,7 +251,7 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
               Cost Intelligence &amp; Analytics
             </Text>
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 dark:text-gray-400 text-xs md:text-sm leading-relaxed max-w-2xl">
-              Real-world cost benchmarks, model accuracy tracking, and proactive project risk intelligence calibrated against verified completed projects.
+              Exploratory cost estimates (random forest + bottom-up), model accuracy against a rate baseline, and rule-based project delay risk.
             </Text>
           </View>
           <View className={`flex-row gap-2 ${isMobile ? 'w-full' : 'ml-4 self-start'}`}>
@@ -318,20 +318,20 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
             </View>
             <View>
               <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Cost Estimator</Text>
-              <Text className="text-base font-bold text-brand-text dark:text-white" numberOfLines={1}>
-                {insights?.cost_ml_ready ? insights.active_model : 'Verified ML unavailable'}
+              <Text className="text-base font-bold text-brand-text dark:text-white" numberOfLines={2}>
+                {insights?.cost_ml_ready ? insights.active_model : 'Bottom-up estimate only'}
               </Text>
-              <Text className="text-[11px] text-gray-400 dark:text-gray-500 mt-1" numberOfLines={1}>
-                Model inference requires verified real training evidence
+              <Text className="text-[11px] text-gray-400 dark:text-gray-500 mt-1" numberOfLines={2}>
+                Estimate = 70% random forest + 30% bottom-up, range ±15–20%
               </Text>
             </View>
           </View>
 
           <View className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700" style={{flex:isPhone||isTablet?undefined:1,width:isPhone?'100%':isTablet?'48.5%':undefined}}>
             <Text className="text-xs font-semibold text-slate-500 mb-3">Model readiness</Text>
-            <Text className="text-base font-bold text-brand-text dark:text-white">Cost: {insights?.model_readiness?.cost?.ready ? 'Verified ML ready' : 'Not ready'}</Text>
+            <Text className="text-base font-bold text-brand-text dark:text-white">Cost: {insights?.model_readiness?.cost?.ready ? 'Exploratory model in use' : 'Bottom-up only'}</Text>
             <Text className="text-xs text-slate-500 leading-5 mt-2">{insights?.model_readiness?.cost?.reason || 'Awaiting independently verified training data'}</Text>
-            <Text className="text-base font-bold text-brand-text dark:text-white mt-4">Delay: {insights?.model_readiness?.delay?.ready ? 'Verified ML ready' : 'Not ready'}</Text>
+            <Text className="text-base font-bold text-brand-text dark:text-white mt-4">Delay: {insights?.model_readiness?.delay?.mode === 'rules' ? 'Rule-based score in use' : insights?.model_readiness?.delay?.ready ? 'Model in use' : 'Not ready'}</Text>
             <Text className="text-xs text-slate-500 leading-5 mt-2">{insights?.model_readiness?.delay?.reason || 'Verified planned/actual completion observations required'}</Text>
           </View>
 
@@ -352,12 +352,12 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
               </View>
             </View>
             <View>
-              <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Verified cost training projects</Text>
+              <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Cost model training rows</Text>
               <Text className="text-2xl font-black text-brand-text dark:text-white">
-                {insights?.verified_real_count ?? insights?.real_projects_count ?? 0}
+                {insights?.total_training_samples ?? 0}
               </Text>
               <Text className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-4">
-                {insights?.project_health?.total ?? 0} operational projects · {insights?.project_health?.completed ?? 0} completed. Only independently verified final cost records count as training data.
+                {insights?.model_info?.cost_model?.training_projects ?? 0} sample project records plus synthetic rows · {insights?.project_health?.total ?? 0} operational projects in the system.
               </Text>
             </View>
           </View>
@@ -379,14 +379,14 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
               </View>
             </View>
             <View>
-              <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Verified model training</Text>
+              <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">Last model training</Text>
               <Text className="text-base font-bold text-brand-text dark:text-white" numberOfLines={1}>
                 {insights?.model_info?.cost_model?.trained_at
                   ? new Date(insights.model_info.cost_model.trained_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-                  : 'No verified model trained'}
+                  : 'No trained model'}
               </Text>
               <Text className="text-[11px] text-gray-400 dark:text-gray-500 mt-1" numberOfLines={1}>
-                {insights?.cost_ml_ready ? 'Held-out validation passed' : 'Verified final project costs required'}
+                {insights?.cost_ml_ready && insights?.validation_mape != null ? `Leave-one-out MAPE ${insights.validation_mape}% (baseline ${insights.baseline_mape}%)` : 'Bottom-up estimate in use'}
               </Text>
             </View>
           </View>
@@ -427,7 +427,7 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
               )) : <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 dark:text-gray-500 italic">No feature importance data. Run the training pipeline first.</Text>}
             </View>
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-400 dark:text-gray-500 mt-6 italic">
-              Training repository: {insights?.verified_real_count ?? insights?.real_projects_count ?? 0} verified real projects · Last updated {insights?.model_info?.cost_model?.trained_at ? new Date(insights.model_info.cost_model.trained_at).toLocaleDateString() : 'unknown'}
+              Training data: {insights?.model_info?.cost_model?.training_projects ?? 0} sample records + synthetic rows ({insights?.total_training_samples ?? 0} rows) · Last updated {insights?.model_info?.cost_model?.trained_at ? new Date(insights.model_info.cost_model.trained_at).toLocaleDateString() : 'unknown'}
             </Text>
           </View>
 
@@ -436,7 +436,7 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
             <View className="bg-white dark:bg-[#1E293B] p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-800">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-brand-text dark:text-white mb-1">Project Delay Risk</Text>
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs mb-4">
-                Verified trained classifier using recorded project features. Missing models or predictor data do not produce a fabricated score.
+                Rule-based risk index (5–98) from overdue milestones, late or pending purchase orders and forecast budget overrun. Not a calibrated probability.
               </Text>
               {(insights?.projects?.length ?? 0) === 0 ? (
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 italic text-sm">No active projects to assess.</Text>

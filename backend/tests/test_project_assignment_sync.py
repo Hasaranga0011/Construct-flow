@@ -10,6 +10,7 @@ from fastapi import HTTPException
     ('P0001', 'Milestone title required', 422, 'Milestone title required'),
     ('23503', 'private schema constraint', 422, 'no longer available'),
     ('23505', 'private schema constraint', 409, 'duplicate'),
+    ('23505', projects.WORKER_PROJECT_CONFLICT, 409, 'already assigned to another project'),
     ('22P02', 'private SQL value', 422, 'invalid format'),
     ('42501', 'private SQL policy', 403, 'permission'),
     ('42703', 'private missing column', 503, 'Reference:'),

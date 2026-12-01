@@ -43,7 +43,24 @@ export default function ClientMediaPage() {
             .in('project_id', projectIds)
             .order('uploaded_at', { ascending: true });
           if (photoError) throw photoError;
-          if (isMounted) setPhotos((photoData || []) as Photo[]);
+          // Photos attached to daily site reports are stored on the report, not in site_media.
+          // Show them here too, so the client gallery matches what the site manager uploaded.
+          const { data: reportData } = await supabase
+            .from('site_reports')
+            .select('id, project_id, date, work_completed, photos, created_at')
+            .in('project_id', projectIds);
+          const reportPhotos: Photo[] = (reportData || []).flatMap((report: any) =>
+            (Array.isArray(report.photos) ? report.photos : []).filter(Boolean).map((url: string, index: number) => ({
+              id: `report-${report.id}-${index}`,
+              project_id: report.project_id,
+              file_url: url,
+              caption: `Daily site report · ${report.date}${report.work_completed ? ` · ${String(report.work_completed).slice(0, 80)}` : ''}`,
+              file_type: 'image',
+              uploaded_at: report.created_at || report.date,
+            })));
+          const allPhotos = [...((photoData || []) as Photo[]), ...reportPhotos]
+            .sort((a, b) => new Date(a.uploaded_at).getTime() - new Date(b.uploaded_at).getTime());
+          if (isMounted) setPhotos(allPhotos);
         }
       } catch (error) {
         if (isMounted) setError(error instanceof Error ? error.message : 'Failed to load project media.');
@@ -127,11 +144,6 @@ export default function ClientMediaPage() {
                         <View className="p-5 flex-row justify-between items-start">
                           <View className="flex-1 pr-4">
                             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="font-bold text-gray-800 text-lg mb-1">{photo.caption || 'Site Progress'}</Text>
-                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-sm">Visual analysis available for client review.</Text>
-                          </View>
-                          <View className="bg-gray-50 px-3 py-2 rounded-lg border border-gray-100 items-center justify-center">
-                            <Ionicons name="analytics-outline" size={20} color="#6B7280" />
-                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-[10px] font-bold mt-1">ANALYZE</Text>
                           </View>
                         </View>
                       </View>

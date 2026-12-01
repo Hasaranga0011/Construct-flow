@@ -109,9 +109,14 @@ export const Select = ({
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'transparent' }}
           onPress={() => setOpen(false)}
         >
-          <View
+          {/* A Pressable (not a View) so clicks inside the menu, such as on the search box,
+              stop here and do not reach the backdrop, which closes the dropdown. */}
+          <Pressable
             testID="select-options-menu"
+            accessible={false}
+            onPress={(e) => e.stopPropagation?.()}
             style={{
+              cursor: 'auto' as any,
               position: 'absolute',
               ...menuLayout,
               backgroundColor: '#FFFFFF',
@@ -200,7 +205,7 @@ export const Select = ({
               )}
               {filteredOptions.length > 100 && <Text style={{ padding: 14, fontSize: 12, color: '#64748B' }}>Showing the first 100 matches. Refine your search to find another item.</Text>}
             </ScrollView>
-          </View>
+          </Pressable>
         </Pressable>
       </Modal>
     </>

@@ -10,6 +10,8 @@ import { TopNav } from '@/components/common/TopNav';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { toast } from '../../../../../lib/toast';
 import { useResponsive } from '@/hooks/useResponsive';
+import { colomboToday } from '@/utils/procurement';
+import { apiErrorMessage } from '../../../../../services/api';
 
 const EXPENSE_CATEGORIES = ['Material', 'Labour', 'Equipment', 'Other'] as const;
 
@@ -26,7 +28,7 @@ export default function AdminCreateExpensePage() {
     title: '',
     description: '',
     amount: '',
-    expense_date: new Date().toISOString().split('T')[0]
+    expense_date: colomboToday()
   });
   const [loading, setLoading] = useState(false);
   const [boqItemId, setBoqItemId] = useState('');
@@ -73,9 +75,19 @@ export default function AdminCreateExpensePage() {
       return;
     }
 
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.expense_date || '')) {
+      toast.error('Choose a valid expense date.');
+      return;
+    }
+    if (form.expense_date > colomboToday()) {
+      toast.error('Expense date cannot be in the future.');
+      return;
+    }
+
     const qtyNum = quantityUsed ? parseFloat(quantityUsed) : undefined;
     if (category === 'Material' && selectedMaterial && qtyNum && qtyNum > Number(selectedMaterial.current_stock || 0)) {
-      toast.error(`Requested quantity (${qtyNum}) exceeds current stock (${selectedMaterial.current_stock || 0}). Stock will drop to 0.`);
+      toast.error(`Quantity used (${qtyNum}) is more than the current stock (${selectedMaterial.current_stock || 0}).`);
+      return;
     }
 
     try {
@@ -108,8 +120,8 @@ export default function AdminCreateExpensePage() {
       });
 
       if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.detail || "Failed to create expense");
+        const err = await response.json().catch(() => ({}));
+        throw new Error(apiErrorMessage(err) || "Failed to create expense");
       }
 
       toast.success(

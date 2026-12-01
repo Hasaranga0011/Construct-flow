@@ -6,6 +6,7 @@ from core.notification_helper import create_notifications, create_notification
 from core.database import client_for_token, supabase as admin_supabase, get_service_client
 from core.security import get_current_user, require_manager_or_admin
 from datetime import datetime, date
+from zoneinfo import ZoneInfo
 import uuid
 import json
 import math
@@ -25,7 +26,25 @@ def list_purchase_orders(project_id: Optional[str] = None, current_user: dict = 
         query = query.eq("project_id", project_id)
     if current_user["role"] == "supplier":
         query = query.eq("supplier_id", current_user["id"])
-    return query.order("created_at", desc=True).limit(500).execute().data or []
+    rows = query.order("created_at", desc=True).limit(500).execute().data or []
+    return with_material_names(rows)
+
+
+def with_material_names(rows):
+    """Add the material name to orders the caller can already see, so screens need not show material IDs."""
+    material_ids = sorted({str(row["material_id"]) for row in rows if row.get("material_id")})
+    if not material_ids:
+        return rows
+    try:
+        materials = get_service_client().table("materials").select("id,name").in_("id", material_ids).execute().data or []
+    except Exception:
+        return rows  # names are a display aid; the stored item text remains available
+    names = {str(item["id"]): item.get("name") for item in materials}
+    for row in rows:
+        name = names.get(str(row.get("material_id")))
+        if name:
+            row["material_name"] = name
+    return rows
 
 
 class InvoiceReference(BaseModel):
@@ -45,6 +64,13 @@ def attach_invoice(po_id: str, payload: InvoiceReference, current_user: dict = D
         raise HTTPException(status_code=409, detail="Invoice was not saved")
     return result.data[0]
 
+
+def not_in_past(value: date, label: str) -> date:
+    """Delivery dates are Sri Lanka calendar dates; yesterday or earlier is not a valid plan."""
+    if value < datetime.now(ZoneInfo("Asia/Colombo")).date():
+        raise ValueError(f"{label} cannot be in the past")
+    return value
+
 class PurchaseOrderCreate(BaseModel):
     request_id: Optional[UUID] = None
     boq_item_id: Optional[UUID] = None
@@ -62,6 +88,11 @@ class PurchaseOrderCreate(BaseModel):
     @classmethod
     def trim_labels(cls, value):
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator('expected_date')
+    @classmethod
+    def expected_date_not_past(cls, value):
+        return not_in_past(value, 'Expected delivery date')
 
     @model_validator(mode='after')
     def finite_order_total(self):
@@ -104,11 +135,24 @@ class PurchaseOrderSuggest(BaseModel):
     supplier_notes: Optional[str] = None
     suggested_price: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
 
+    @field_validator('suggested_date')
+    @classmethod
+    def suggested_date_not_past(cls, value):
+        return not_in_past(value, 'Suggested delivery date')
+
 
 class ReceiptQuantity(BaseModel):
     quantity: float = Field(gt=0, allow_inf_nan=False)
     receipt_id: UUID
     note: Optional[str] = Field(default=None, max_length=2000)
+
+def order_error(exc):
+    """Database rule messages (for example the BOQ quantity limit) reach the user with a proper status."""
+    code = str(getattr(exc, "code", "") or "")
+    message = str(getattr(exc, "message", None) or exc)
+    status = {"42501": 403, "P0002": 404, "P0001": 409, "23514": 422}.get(code, 500)
+    return HTTPException(status_code=status, detail=message if status != 500 else "The order could not be updated. Please refresh and try again.")
+
 
 def append_event(order, event):
     log = []
@@ -333,7 +377,7 @@ def approve_po(po_id: str, data: PurchaseOrderApprove, current_user: dict = Depe
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise order_error(e) from e
 
 @router.patch("/{po_id}/reject")
 def reject_po(po_id: str, current_user: dict = Depends(get_current_user)):
@@ -345,6 +389,8 @@ def reject_po(po_id: str, current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="PMs may only review supplier counter-offers")
     if order.get("status") not in {"Pending Delivery", "Confirmed", "Suggested"}:
         raise HTTPException(status_code=409, detail="This order can no longer be changed")
+    if current_user["role"] == "supplier" and order.get("status") != "Pending Delivery":
+        raise HTTPException(status_code=409, detail="A confirmed order cannot be rejected. Contact the project manager to cancel it.")
     try:
         log_json = append_event(order, {
             "role": current_user["role"],
@@ -406,7 +452,7 @@ def reject_po(po_id: str, current_user: dict = Depends(get_current_user)):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise order_error(e) from e
 
 @router.patch("/{po_id}/suggest")
 def suggest_po(po_id: str, suggestion: PurchaseOrderSuggest, current_user: dict = Depends(get_current_user)):
@@ -486,7 +532,44 @@ def suggest_po(po_id: str, suggestion: PurchaseOrderSuggest, current_user: dict 
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise order_error(e) from e
+
+
+class OrderCancel(BaseModel):
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
+@router.patch("/{po_id}/cancel")
+def cancel_po(po_id: str, payload: Optional[OrderCancel] = Body(None), current_user: dict = Depends(require_manager_or_admin)):
+    """The project team may cancel an order that has not been delivered; its BOQ quantity is released."""
+    supabase = client_for_token(current_user["token"])
+    order = check_order_access(supabase, po_id, current_user)
+    if order.get("status") not in {"Pending Delivery", "Confirmed", "Suggested"}:
+        raise HTTPException(status_code=409, detail="Only orders that have not been delivered can be cancelled")
+    try:
+        log_json = append_event(order, {
+            "role": current_user["role"], "user_id": current_user.get("id"), "action": "cancelled",
+            "note": (payload.reason or "").strip() if payload else "",
+        })
+        res = supabase.table("purchase_orders").update({"status": "Cancelled", "supplier_notes": log_json}) \
+            .eq("id", po_id).eq("status", order["status"]).execute()
+        if not res.data:
+            raise HTTPException(status_code=409, detail="The order changed. Refresh and try again.")
+        if order.get("supplier_id"):
+            try:
+                create_notifications([{
+                    "user_id": None, "project_id": order.get("project_id"), "target_role": "supplier",
+                    "target_user_id": order.get("supplier_id"), "title": "Order cancelled",
+                    "message": f"Purchase order {order.get('po_number')} was cancelled by the project team.", "type": "general",
+                }], workflow=True)
+            except Exception:
+                import logging
+                logging.exception("Cancel notification failed")
+        return res.data[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise order_error(e) from e
 
 def _transition_order(po_id: str, current_user: dict, operation: str):
     client = client_for_token(current_user["token"])
@@ -548,49 +631,42 @@ def check_late_materials(current_user: dict = Depends(require_manager_or_admin))
 
 
 def check_late_orders(supabase):
+    """Hourly job. Each overdue order is reported once per day to its supplier, the PM and the admin."""
     try:
-        # Find orders that are Pending Delivery or Confirmed, and expected_date is in the past
-        today = datetime.now().date().isoformat()
+        today = datetime.now(ZoneInfo("Asia/Colombo")).date().isoformat()
         res = supabase.table("purchase_orders")\
             .select("*")\
             .in_("status", ["Pending Delivery", "Confirmed"])\
             .lt("expected_date", today)\
             .execute()
+        orders = res.data or []
 
         notifications = []
-        for order in res.data:
+        for order in orders:
+            base = f"late-po:{order.get('id')}:{today}"
+            message = f"Order {order.get('po_number')} is overdue. Expected delivery: {order.get('expected_date')}"
             if order.get("supplier_id"):
                 notifications.append({
-                    "user_id": None,
-                    "project_id": order.get("project_id"),
-                    "target_role": "supplier",
-                    "target_user_id": order.get("supplier_id"),
-                    "title": "LATE MATERIAL ALERT",
-                    "message": f"Order {order.get('po_number')} is overdue! Expected: {order.get('expected_date')}",
-                    "type": "delay_risk" # Red alert
+                    "user_id": None, "project_id": order.get("project_id"), "target_role": "supplier",
+                    "target_user_id": order.get("supplier_id"), "title": "LATE MATERIAL ALERT",
+                    "message": message, "type": "delay_risk", "event_key": f"{base}:supplier",
                 })
-                # Also notify admin and PM for operational visibility
+            for role in ("super_admin", "pm"):
                 notifications.append({
-                    "user_id": None,
-                    "project_id": order.get("project_id"),
-                    "target_role": "super_admin",
-                    "title": "LATE MATERIAL ALERT",
-                    "message": f"Order {order.get('po_number')} is overdue from supplier! Expected: {order.get('expected_date')}",
-                    "type": "delay_risk"
-                })
-                notifications.append({
-                    "user_id": None,
-                    "project_id": order.get("project_id"),
-                    "target_role": "pm",
-                    "title": "LATE MATERIAL ALERT",
-                    "message": f"Order {order.get('po_number')} is overdue from supplier! Expected: {order.get('expected_date')}",
-                    "type": "delay_risk"
+                    "user_id": None, "project_id": order.get("project_id"), "target_role": role,
+                    "title": "LATE MATERIAL ALERT", "message": message, "type": "delay_risk",
+                    "event_key": f"{base}:{role}",
                 })
 
         if notifications:
+            keys = [n["event_key"] for n in notifications]
+            sent = supabase.table("notifications").select("event_key").in_("event_key", keys).execute().data or []
+            already = {row.get("event_key") for row in sent}
+            notifications = [n for n in notifications if n["event_key"] not in already]
+        if notifications:
             create_notifications(notifications, workflow=True)
 
-        return {"checked": len(res.data), "alerts_sent": len(notifications)}
+        return {"checked": len(orders), "alerts_sent": len(notifications)}
     except HTTPException:
         raise
     except Exception as e:

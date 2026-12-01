@@ -4,6 +4,7 @@ import { pickSitePhoto } from '@/services/sitePhoto';
 import { PhotoCaptureModal } from '@/components/common/PhotoCaptureModal';
 import { validReportDate, validWorkerCount } from '@/utils/siteWorkflow';
 import { notify } from '@/utils/notify';
+import { colomboToday } from '@/utils/procurement';
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Platform, Image, Modal, useWindowDimensions } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
@@ -18,7 +19,9 @@ import { useAssignedSites } from '@/hooks/useAssignedSites';
 import { useAuth } from '@/context/AuthContext';
 
 type Project = { id: string; name: string; siteId: string };
-type MaterialUsedItem = { name: string; qty: number; unit: string };
+type MaterialUsedItem = { name: string; qty: number; unit: string; material_id?: string };
+// Project stock rows have an id and an on-hand quantity; common materials without an id are only logged.
+type ReportMaterial = { name: string; unit: string; id?: string; stock?: number };
 
 const WORK_TEMPLATES = [
   'Foundation / Concrete',
@@ -50,7 +53,7 @@ export default function CreateSiteReportPage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
 
   // Form state
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(colomboToday());
   const [workCompleted, setWorkCompleted] = useState('');
   const [workerCount, setWorkerCount] = useState('');
   const [blockers, setBlockers] = useState('');
@@ -63,19 +66,20 @@ export default function CreateSiteReportPage() {
   // Enhanced context & materials used
   const [attendanceCount, setAttendanceCount] = useState<number | null>(null);
   const [duplicateExists, setDuplicateExists] = useState(false);
-  const [projectMaterials, setProjectMaterials] = useState<{ name: string; unit: string }[]>([]);
+  const [projectMaterials, setProjectMaterials] = useState<ReportMaterial[]>([]);
   const [materialsUsed, setMaterialsUsed] = useState<MaterialUsedItem[]>([]);
   const [matModalOpen, setMatModalOpen] = useState(false);
   const [matName, setMatName] = useState('');
   const [matQty, setMatQty] = useState('');
   const [matUnit, setMatUnit] = useState('units');
+  const [matMaterialId, setMatMaterialId] = useState<string | undefined>(undefined);
+  const stockMaterial = (id?: string) => projectMaterials.find(m => m.id && m.id === id);
+  // Typing the exact name of a stock material links it, so the stock is still deducted.
+  const linkByName = (value: string) => projectMaterials.find(m => m.id && m.name.toLowerCase() === value.trim().toLowerCase());
 
-  const todayIso = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const yesterdayIso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  }, []);
+  // Sri Lanka dates, so "Today" is correct before 5:30 AM as well.
+  const todayIso = useMemo(() => colomboToday(), []);
+  const yesterdayIso = useMemo(() => colomboToday(new Date(Date.now() - 24 * 60 * 60 * 1000)), []);
 
   useEffect(() => {
     const loadProjects = async () => {
@@ -120,7 +124,7 @@ export default function CreateSiteReportPage() {
       try {
         const [sitesRes, matRes, dupRes] = await Promise.all([
           supabase.from('sites').select('id').eq('project_id', selectedProjectId),
-          supabase.from('materials').select('name, unit').eq('project_id', selectedProjectId).order('name'),
+          supabase.from('materials').select('id, name, unit, current_stock').eq('project_id', selectedProjectId).order('name'),
           supabase.from('site_reports').select('id').eq('project_id', selectedProjectId).eq('date', date).limit(1),
         ]);
         if (!active) return;
@@ -128,12 +132,12 @@ export default function CreateSiteReportPage() {
         setDuplicateExists(Boolean(dupRes.data && dupRes.data.length > 0));
 
         const seen = new Set<string>();
-        const mergedMats: { name: string; unit: string }[] = [];
+        const mergedMats: ReportMaterial[] = [];
         for (const m of (matRes.data || [])) {
           const n = String(m.name || '').trim();
           if (!n || seen.has(n.toLowerCase())) continue;
           seen.add(n.toLowerCase());
-          mergedMats.push({ name: n, unit: m.unit || 'units' });
+          mergedMats.push({ name: n, unit: m.unit || 'units', id: String(m.id), stock: Number(m.current_stock ?? 0) });
         }
         for (const f of FALLBACK_MATERIALS) {
           if (seen.has(f.name.toLowerCase())) continue;
@@ -169,6 +173,7 @@ export default function CreateSiteReportPage() {
     if (!selectedProjectId) errs.project = 'Please select a project';
     if (!workCompleted.trim()) errs.workCompleted = 'Work completed is required';
     if (!validReportDate(date)) errs.date = 'Enter a valid date as YYYY-MM-DD';
+    else if (date > colomboToday()) errs.date = 'Report date cannot be in the future';
     if (!validWorkerCount(workerCount)) errs.workerCount = 'Enter a whole number of workers, zero or more';
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -253,7 +258,7 @@ export default function CreateSiteReportPage() {
                 <Pressable style={{ minHeight: 44, minWidth: 44 }}
                   key={p.id}
                   disabled={loading || photoUploading}
-                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); }}
+                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); setMaterialsUsed([]); }}
                   className={`mr-3 px-4 py-2 rounded-full border ${selectedProjectId === p.id ? 'bg-brand-orange border-brand-orange' : 'border-gray-200 bg-gray-50'}`}
                 >
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`font-semibold text-sm ${selectedProjectId === p.id ? 'text-white' : 'text-gray-600'}`}>{p.name}</Text>
@@ -288,23 +293,25 @@ export default function CreateSiteReportPage() {
 
             {/* Work completed */}
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-1.5">Work Completed Today <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-500">*</Text></Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="flex-row mb-2">
+            {/* Chips wrap onto new lines, so every template is visible on web and phone without sideways scrolling. */}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} className="mb-2">
               {WORK_TEMPLATES.map(tag => (
                 <Pressable
                   key={tag}
-                  onPress={() => setWorkCompleted(prev => prev.trim() ? `${prev.trim()}\n• ${tag}: ` : `• ${tag}: `)}
-                  className="mr-2 px-3 py-1.5 rounded-full bg-gray-100 border border-gray-200"
+                  accessibilityRole="button"
+                  onPress={() => { setWorkCompleted(prev => prev.trim() ? `${prev.trim()}\n• ${tag}: ` : `• ${tag}: `); setErrors(prev => ({ ...prev, workCompleted: '' })); }}
+                  className="px-3 py-1.5 rounded-full bg-gray-100 border border-gray-200"
                 >
                   <Text className="text-xs font-medium text-gray-700">+ {tag}</Text>
                 </Pressable>
               ))}
-            </ScrollView>
+            </View>
             <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
               className={`border ${errors.workCompleted ? 'border-red-400' : 'border-gray-300'} rounded-xl p-3 mb-5 text-brand-text bg-gray-50 min-h-[110px]`}
               multiline
               textAlignVertical="top"
               value={workCompleted}
-              onChangeText={setWorkCompleted}
+              onChangeText={value => { setWorkCompleted(value); if (value.trim() && errors.workCompleted) setErrors(prev => ({ ...prev, workCompleted: '' })); }}
               placeholder="Describe the work completed today in detail..."
             />
             {errors.workCompleted && <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-500 text-xs -mt-4 mb-3">{errors.workCompleted}</Text>}
@@ -349,7 +356,7 @@ export default function CreateSiteReportPage() {
                 <View className="flex-row flex-wrap gap-2">
                   {materialsUsed.map((m, idx) => (
                     <View key={`${m.name}-${idx}`} className="flex-row items-center bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 gap-2">
-                      <Text className="text-xs font-semibold text-gray-800">{m.name}: {m.qty} {m.unit}</Text>
+                      <Text className="text-xs font-semibold text-gray-800">{m.name}: {m.qty} {m.unit}{m.material_id ? ' · from stock' : ''}</Text>
                       <Pressable onPress={() => setMaterialsUsed(prev => prev.filter((_, i) => i !== idx))}>
                         <Ionicons name="close-circle" size={16} color="#F97316" />
                       </Pressable>
@@ -452,24 +459,29 @@ export default function CreateSiteReportPage() {
               </Pressable>
             </View>
 
-            <Text className="text-xs font-bold text-gray-500 uppercase mb-2">Quick Select Material</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" className="mb-3">
+            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Quick Select Material</Text>
+            <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project's stock and are deducted from it when you submit the report.</Text>
+            {/* Wrapped list with its own scroll, so long BOQ material lists stay reachable on web. */}
+            <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 180 }} className="mb-3">
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {projectMaterials.map(m => (
                 <Pressable
                   key={m.name}
+                  accessibilityRole="button"
                   style={{minHeight:44,justifyContent:'center',maxWidth:Math.min(408,Math.max(0,width-72))}}
-                  onPress={() => { setMatName(m.name); setMatUnit(m.unit); }}
-                  className={`mr-2 px-3 py-1.5 rounded-full border ${matName === m.name ? 'bg-brand-orange border-brand-orange' : 'bg-gray-50 border-gray-200'}`}
+                  onPress={() => { setMatName(m.name); setMatUnit(m.unit); setMatMaterialId(m.id); }}
+                  className={`px-3 py-1.5 rounded-full border ${matName === m.name ? 'bg-brand-orange border-brand-orange' : 'bg-gray-50 border-gray-200'}`}
                 >
-                  <Text className={`text-xs font-semibold ${matName === m.name ? 'text-white' : 'text-gray-700'}`}>{m.name}</Text>
+                  <Text className={`text-xs font-semibold ${matName === m.name ? 'text-white' : 'text-gray-700'}`}>{m.name}{m.id ? ` (${m.stock ?? 0} ${m.unit})` : ''}</Text>
                 </Pressable>
               ))}
+              </View>
             </ScrollView>
 
             <Text className="text-xs font-bold text-gray-700 mb-1">Material Name</Text>
             <TextInput
               value={matName}
-              onChangeText={setMatName}
+              onChangeText={value => { setMatName(value); const linked = linkByName(value); setMatMaterialId(linked?.id); if (linked) setMatUnit(linked.unit); }}
               placeholder="e.g. Cement (50kg Bag)"
               className="border border-gray-200 rounded-xl p-3 bg-gray-50 mb-3 text-sm"
             />
@@ -503,7 +515,19 @@ export default function CreateSiteReportPage() {
                   notify('Invalid input', 'Enter a material name and quantity greater than zero.');
                   return;
                 }
-                setMaterialsUsed(prev => [...prev, { name: matName.trim(), qty: qtyNum, unit: matUnit.trim() || 'units' }]);
+                const linked = stockMaterial(matMaterialId);
+                if (linked) {
+                  const alreadyAdded = materialsUsed.filter(m => m.material_id === linked.id).reduce((sum, m) => sum + m.qty, 0);
+                  const available = (linked.stock ?? 0) - alreadyAdded;
+                  if (qtyNum > available) {
+                    notify('Not enough stock', `Only ${Math.max(0, available)} ${linked.unit} of ${linked.name} is in stock for this project.`);
+                    return;
+                  }
+                }
+                setMaterialsUsed(prev => [...prev, linked
+                  ? { name: linked.name, qty: qtyNum, unit: linked.unit, material_id: linked.id }
+                  : { name: matName.trim(), qty: qtyNum, unit: matUnit.trim() || 'units' }]);
+                setMatMaterialId(undefined);
                 setMatName('');
                 setMatQty('');
                 setMatUnit('units');

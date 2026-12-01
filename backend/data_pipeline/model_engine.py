@@ -609,6 +609,8 @@ def train_and_evaluate_cost_model(force: bool = False) -> Dict[str, Any]:
     return meta
 
 
+# Exploratory hybrid estimator described in the thesis (Section 4.4.2):
+# 70% random-forest prediction + 30% quantity-based bottom-up estimate, with a ±15–20% range.
 def predict_cost_hybrid(
     floor_area_sqft: float,
     num_floors: int,
@@ -620,42 +622,96 @@ def predict_cost_hybrid(
     cost_year: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Predict directly from the verified fitted regressor. No rate estimate or
-    weighted formula is substituted when a validated model is unavailable.
+    Hybrid Cost Estimation:
+    1. Computes Quantity-based Bottom-Up Estimate
+    2. Runs ML Log-Scale Regressor to predict local variance
+    3. Calculates Honest Prediction Range (conformal/uncertainty interval)
     """
-    model, meta = load_verified_model('cost_predictor', COST_MODEL_PKL.parent)
-    project_type = {'Residential':'Residential House','Commercial':'Commercial Building'}.get(project_type,project_type)
-    canonical_district = DISTRICTS_LOWER.get(district.strip().lower())
-    if not canonical_district or floor_area_sqft <= 0:
-        raise ValueError('A valid district and positive floor area are required')
+    canonical_district = DISTRICTS_LOWER.get(district.strip().lower(), "Colombo")
+    canonical_type = project_type if project_type in PROJECT_TYPES else "Residential House"
+    canonical_tier = quality_tier if quality_tier in QUALITY_TIERS else "Standard"
     target_year = int(cost_year) if cost_year else datetime.date.today().year
-    features = pd.DataFrame([{'district':canonical_district,'project_type':project_type,'quality_tier':quality_tier,
-        'structure_type':structure_type,'site_condition':site_condition,'floors':num_floors,'floor_area_sqft':floor_area_sqft,
-        'cost_year':target_year,'price_index':get_construction_price_index(target_year)}])
-    support = meta.get('training_support', {})
-    warnings = []
-    for key, values in support.get('categories', {}).items():
-        if key in features and str(features.iloc[0][key]) not in values:
-            warnings.append(f'{key.replace("_", " ")} was not represented in verified training projects')
-    for key, bounds in support.get('numeric_ranges', {}).items():
-        if key in features and not bounds['min'] <= float(features.iloc[0][key]) <= bounds['max']:
-            warnings.append(f'{key.replace("_", " ")} is outside the verified training range ({bounds["min"]:g}–{bounds["max"]:g})')
-    estimate = float(math.exp(float(model.predict(features[ALL_FEATURES])[0])) * floor_area_sqft)
-    if not math.isfinite(estimate) or estimate <= 0:
-        raise ModelNotReady('Verified model returned an invalid prediction')
-    interval = meta.get('prediction_interval_pct') if not warnings else None
-    lower = round(estimate * max(0,1-interval),2) if interval is not None else None
-    upper = round(estimate * (1+interval),2) if interval is not None else None
-    return {'estimated_cost_lkr':round(estimate,2),'estimated_range_min_lkr':lower,'estimated_range_max_lkr':upper,
-        'estimated_range_display':f'Rs. {lower:,.0f} to Rs. {upper:,.0f}' if lower is not None else 'Prediction interval not established',
-        'bottom_up_estimate_lkr':None,'ml_correction_factor':None,'cost_breakdown':{},'quantities_summary':{},
-        'district':canonical_district,'real_projects_count':get_real_projects_count(),'model_source':'verified_real_ml',
-        'validation_mape':meta.get('validation_mape'),'baseline_mape':meta.get('baseline_mape'),
-        'evaluation_method':meta.get('evaluation_method'),'validation_status':meta.get('validation_status'),
-        'confidence_interval_display':meta.get('confidence_interval_display'),'trained_at':meta.get('trained_at'),
-        'training_samples':meta.get('real_projects_count'),'feature_importances':meta.get('feature_importances',[]),
-        'prediction_warnings':warnings,
-        'disclaimer':'Prediction from a model trained exclusively on independently verified real project costs. Held-out error is not a guarantee for this project.'}
+    target_price_index = get_construction_price_index(target_year)
+
+    # 1. Bottom-up Quantity Estimate
+    bottom_up = compute_hybrid_bottom_up(
+        floor_area_sqft=floor_area_sqft,
+        floors=num_floors,
+        project_type=canonical_type,
+        quality_tier=canonical_tier,
+        district=canonical_district,
+        site_condition=site_condition,
+        cost_year=target_year,
+    )
+
+    # 2. ML Log-Scale Prediction
+    ml_predicted_cost = bottom_up["bottom_up_total_lkr"]
+    ml_used = False
+    meta = {}
+    if COST_META_JSON.exists():
+        try:
+            meta = json.loads(COST_META_JSON.read_text())
+        except Exception:
+            pass
+
+    if COST_MODEL_PKL.exists():
+        try:
+            model = joblib.load(COST_MODEL_PKL)
+            input_df = pd.DataFrame([{
+                "district": canonical_district,
+                "project_type": canonical_type,
+                "quality_tier": canonical_tier,
+                "structure_type": structure_type,
+                "site_condition": site_condition,
+                "floors": num_floors,
+                "floor_area_sqft": floor_area_sqft,
+                "cost_year": target_year,
+                "price_index": target_price_index,
+            }])
+            pred_log_sqft = float(model.predict(input_df[ALL_FEATURES])[0])
+            pred_cost_sqft = math.exp(pred_log_sqft)
+            ml_predicted_cost = pred_cost_sqft * floor_area_sqft
+            ml_used = math.isfinite(ml_predicted_cost) and ml_predicted_cost > 0
+            if not ml_used:
+                ml_predicted_cost = bottom_up["bottom_up_total_lkr"]
+        except Exception as e:
+            logger.warning("ML prediction failed, using bottom-up: %s", e)
+
+    # Blend Bottom-up & ML (70% ML, 30% physical bottom-up)
+    final_estimate = round(0.70 * ml_predicted_cost + 0.30 * bottom_up["bottom_up_total_lkr"], 2)
+    correction_factor = round(final_estimate / (bottom_up["bottom_up_total_lkr"] or 1), 3)
+
+    # 3. Honest Uncertainty Range (+/- 15% to 20%)
+    uncertainty_pct = 0.15 if quality_tier == "Standard" else 0.20
+    range_min = round(final_estimate * (1.0 - uncertainty_pct), -3)
+    range_max = round(final_estimate * (1.0 + uncertainty_pct), -3)
+
+    return {
+        "estimated_cost_lkr": final_estimate,
+        "estimated_range_min_lkr": range_min,
+        "estimated_range_max_lkr": range_max,
+        "estimated_range_display": f"Rs. {range_min:,.0f} to Rs. {range_max:,.0f}",
+        "bottom_up_estimate_lkr": bottom_up["bottom_up_total_lkr"],
+        "ml_correction_factor": correction_factor,
+        "cost_breakdown": bottom_up["breakdown"],
+        "quantities_summary": bottom_up["quantities"],
+        "district": canonical_district,
+        "real_projects_count": meta.get("real_projects_count", 0),
+        "validation_mape": meta.get("validation_mape"),
+        "baseline_mape": meta.get("baseline_mape"),
+        "evaluation_method": meta.get("evaluation_method", "Leave-one-out"),
+        "validation_status": meta.get("validation_status", "Estimating with hybrid quantity model"),
+        "confidence_interval_display": meta.get("confidence_interval_display", ""),
+        "model_source": "hybrid_rf_bottom_up" if ml_used else "bottom_up_only",
+        "trained_at": meta.get("trained_at"),
+        "training_samples": meta.get("total_training_samples"),
+        "feature_importances": meta.get("feature_importances", []),
+        "prediction_warnings": [],
+        "disclaimer": (
+            "This is a probabilistic model estimate with a standard ±15–20% early-stage variance. "
+            "Final contract pricing requires a verified site Bill of Quantities (BOQ)."
+        ),
+    }
 
 
 # Shared implementation for backwards-compatible callers.

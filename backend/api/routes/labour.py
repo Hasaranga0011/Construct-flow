@@ -162,7 +162,9 @@ def create_labour(labour: LabourCreate, current_user: dict = Depends(get_current
             raise HTTPException(403, 'This worker is not assigned to the selected project')
         site_id = worker.get('site_id') or sorted(site_scope)[0]
         if site_id not in site_scope:
-            raise HTTPException(403, 'This worker is assigned to a different physical site')
+            # workers.site_id still points to an earlier project after a reassignment.
+            # The worker is assigned to this project (checked above), so use this project's site.
+            site_id = sorted(site_scope)[0]
 
         now = datetime.now(timezone.utc)
         work_date = labour.work_date
@@ -285,7 +287,12 @@ def scan_qr_code(payload: ScanRequest, current_user: dict = Depends(get_current_
 
         assigned_site_id = worker_row.get("site_id")
         if assigned_site_id and assigned_site_id != site_id:
-            raise HTTPException(status_code=403, detail="This worker is assigned to a different site. Ask the Project Manager to update their assignment.")
+            # workers.site_id is not updated when a worker moves to another project.
+            # A site from a different (earlier) project is stale: the project assignment
+            # checked below decides access. Block only a different site of this project.
+            assigned_site = supabase.table("sites").select("id, project_id").eq("id", assigned_site_id).execute().data or []
+            if assigned_site and assigned_site[0].get("project_id") == project_id:
+                raise HTTPException(status_code=403, detail="This worker is assigned to a different site. Ask the Project Manager to update their assignment.")
 
         assignment_res = supabase.table("site_workers").select("worker_id").eq("project_id", project_id).execute()
         if not any(row["worker_id"] in {worker_id, worker_profile_id} for row in (assignment_res.data or [])):
@@ -426,12 +433,44 @@ def generate_staff_salary(payload: StaffSalaryRequest, current_user: dict = Depe
         month=date.fromisoformat(payload.month+'-01')
     except ValueError:
         raise HTTPException(422,'Choose a valid salary month') from None
+    # A month's salary is generated for the current or a past month, never ahead of time.
+    if month > datetime.now(ZoneInfo("Asia/Colombo")).date().replace(day=1):
+        raise HTTPException(422,'Salary cannot be generated for a future month')
     if payload.deduction and not payload.reason.strip():
         raise HTTPException(422,'A deduction reason is required')
+    if payload.deduction and len(payload.reason.strip()) < 3:
+        raise HTTPException(422,'Enter a clear deduction reason (at least 3 characters)')
     client=client_for_token(current_user['token'])
+    # Salary is paid only for months the project was running.
+    import calendar
+    month_end = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+    try:
+        rows = client.table('projects').select('start_date,end_date').eq('id', payload.project_id).execute().data or []
+    except Exception:
+        rows = []
+    if rows:
+        start = str(rows[0].get('start_date') or '')[:10]
+        end = str(rows[0].get('end_date') or '')[:10]
+        if start and month_end.isoformat() < start:
+            raise HTTPException(422, f'This month is before the project started ({start}). Choose a month from the project start onwards.')
+        if end and month.isoformat() > end:
+            raise HTTPException(422, f'This month is after the project end date ({end}).')
     try:
         return client.rpc('create_staff_salary',{'p_employee_id':payload.user_id,'p_project_id':payload.project_id,'p_month':month.isoformat(),'p_deduction':payload.deduction,'p_reason':payload.reason.strip()}).execute().data
     except Exception as exc:
+        code = str(getattr(exc, 'code', '') or '')
+        message = str(getattr(exc, 'message', None) or '')
+        reasons = {
+            'Salary already exists for this month': 'A salary slip already exists for this person and month.',
+            'Staff member is not assigned to this project': 'This staff member is not assigned to the selected project.',
+            'Set monthly salary and valid deductions first': 'Set a monthly salary for this person first, and keep any deduction below the salary.',
+            'Choose an approved staff member': 'Choose an approved project manager or site manager.',
+        }
+        detail = next((text for key, text in reasons.items() if key in message), None)
+        if detail:
+            raise HTTPException(409, detail) from exc
+        if code == '42501':
+            raise HTTPException(403, 'Administrator access is required') from exc
         raise HTTPException(409,'Salary was not generated. Check the monthly rate, project assignment, deductions and existing pay periods.') from exc
 
 
@@ -483,6 +522,8 @@ def generate_salary(payload: SalaryGenerateRequest, current_user: dict = Depends
                 raise ValueError()
         except ValueError:
             raise HTTPException(status_code=422, detail="Choose a valid pay period")
+        if end > datetime.now(ZoneInfo("Asia/Colombo")).date():
+            raise HTTPException(status_code=422, detail="The pay period cannot end in the future. Generate salary for days already worked.")
         allowed = managed_project_ids(supabase, current_user)
         site_rows = supabase.table("sites").select("id,project_id").eq("id", payload.site_id).execute().data or []
         project_id = site_rows[0]["project_id"] if site_rows else payload.site_id

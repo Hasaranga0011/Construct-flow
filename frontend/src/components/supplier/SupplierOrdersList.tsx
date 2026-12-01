@@ -12,6 +12,7 @@ import { SearchInput } from '../common/SearchInput';
 import { useTableLayout } from '@/hooks/useTableLayout';
 import { formatMoney } from '../../utils/format';
 import { useSupplierOrders, matchesSupplierSearch, buildOrderSuggestions, SUPPLIER_STATUS_TABS } from '../../hooks/useSupplierOrders';
+import { orderItemLabel } from '@/utils/procurement';
 
 const safeDate = (d?: string | null) => {
   if (!d) return '';
@@ -27,7 +28,7 @@ export function SupplierOrdersList({ title, defaultStatus = 'All' }: { title: st
   const router = useRouter();
   const { isCompact:isMobile,onLayout } = useTableLayout(980);
   const { orders, projects, loading, lastUpdated, refresh } = useSupplierOrders();
-  const tableSort = useTableSort({"PO Number":r=>r.po_number,"Material / Qty":r=>r.items,"Project":r=>r.project_name,"Total Cost":r=>r.total_price,"Status":r=>r.status});
+  const tableSort = useTableSort({"PO Number":r=>r.po_number,"Material / Qty":r=>orderItemLabel(r, true),"Project":r=>r.project_name,"Total Cost":r=>r.total_price,"Status":r=>r.status});
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(defaultStatus);
   const [projectFilter, setProjectFilter] = useState('All');
@@ -171,7 +172,7 @@ export function SupplierOrdersList({ title, defaultStatus = 'All' }: { title: st
                 <View key={o.id} style={{ flexDirection: 'column', backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#F3F4F6' }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
                     <View style={{ flex: 1 }}>
-                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16 }]}>{o.items || 'Unknown'}</Text>
+                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16 }]}>{orderItemLabel(o, true)}</Text>
                       <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#6B7280', fontSize: 12 }]}>PO: {o.po_number || 'N/A'}</Text>
                     </View>
                     <View className="shrink-0"><StatusBadge status={o.status}/></View>
@@ -197,7 +198,7 @@ export function SupplierOrdersList({ title, defaultStatus = 'All' }: { title: st
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px]">{safeDate(o.created_at)}</Text>
                   </View>
                   <View className="w-[22%] pr-2">
-                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-semibold text-sm">{o.items || 'Unknown'}</Text>
+                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-semibold text-sm">{orderItemLabel(o, true)}</Text>
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs">Qty: {o.quantity_ordered || 0}</Text>
                   </View>
                   <View className="w-[20%] pr-2">

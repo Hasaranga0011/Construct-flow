@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { withMaterialNames } from '../utils/materialNames';
 
 /**
  * Single source of truth for everything in the Supplier portal.
@@ -144,7 +145,7 @@ export function useSupplierOrders() {
       ]);
 
       if (ordersRes.error) throw ordersRes.error;
-      const rawOrders = ordersRes.data || [];
+      const rawOrders = await withMaterialNames(ordersRes.data || []);
 
       // Build a project lookup from assignments first, then fill any gaps directly.
       const projectMap = new Map<string, SupplierProject>();

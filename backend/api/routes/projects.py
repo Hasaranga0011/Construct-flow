@@ -27,6 +27,9 @@ for assignment_role in ('pm', 'client'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved assignment for {assignment_role}_id')
 for assignment_role in ('site_manager', 'worker', 'supplier', 'admin'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved {assignment_role} assignment')
+# Raised by the one_worker_project trigger (migration 20261123_staff_identity_payroll.sql).
+WORKER_PROJECT_CONFLICT = 'Worker is assigned to another project. Remove the previous assignment before assigning a new project.'
+PROJECT_VALIDATION_MESSAGES.add(WORKER_PROJECT_CONFLICT)
 
 router = APIRouter(
     prefix="/projects",
@@ -170,6 +173,8 @@ def save_project(client, data, project_id=None):
                        message if message in PROJECT_VALIDATION_MESSAGES else 'unclassified')
         if code == 'P0001' and message in PROJECT_VALIDATION_MESSAGES:
             raise HTTPException(status_code=422, detail=message) from exc
+        if code == '23505' and message == WORKER_PROJECT_CONFLICT:
+            raise HTTPException(status_code=409, detail='A selected worker is already assigned to another project. Remove the worker from that project first, then assign them here.') from exc
         details = {
             '42501': (403, 'You do not have permission to save this project or its assignments.'),
             'P0002': (404, 'Project not found. Refresh your project list.'),
@@ -228,6 +233,9 @@ def get_boq_template(format: str = "csv", kind: str = "blank"):
     }
 
 
+MAX_BOQ_UPLOAD_BYTES = 5 * 1024 * 1024  # a BOQ workbook is normally well under 1 MB
+
+
 @router.post("/parse-boq")
 async def parse_boq_endpoint(
     file: Optional[UploadFile] = File(None),
@@ -240,10 +248,17 @@ async def parse_boq_endpoint(
         from core.project_boq import normalize_boq
 
         if file:
-            content = await file.read()
+            name = (file.filename or "boq.csv").lower()
+            if not name.endswith((".xlsx", ".xls", ".csv")):
+                raise HTTPException(status_code=415, detail="Upload the BOQ as an Excel (.xlsx, .xls) or CSV file.")
+            content = await file.read(MAX_BOQ_UPLOAD_BYTES + 1)
             if not content:
                 raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            if len(content) > MAX_BOQ_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="BOQ file is larger than 5 MB. Remove extra sheets or images and try again.")
             return normalize_boq(parse_boq_file(content, file.filename or "boq.csv"))
+        elif csv_data and len(csv_data.encode("utf-8")) > MAX_BOQ_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="BOQ text is larger than 5 MB.")
         elif csv_data and csv_data.strip():
             df = pd.read_csv(io.StringIO(csv_data), on_bad_lines="error", nrows=20001, keep_default_na=False)
             return normalize_boq(parse_boq_dataframe(df))
@@ -629,6 +644,15 @@ class MilestoneCreate(BaseModel):
 def create_milestone(project_id: str, payload: MilestoneCreate, current_user: dict = Depends(get_current_user)):
     supabase = authorized_project_client(project_id, current_user, write=True)
     try:
+        project_rows = supabase.table("projects").select("start_date, end_date").eq("id", project_id).execute().data or []
+    except Exception:
+        project_rows = []  # the database still stores the milestone; the range check needs the project dates
+    if project_rows:
+        start, end = (str(project_rows[0].get(k) or "")[:10] for k in ("start_date", "end_date"))
+        due = payload.due_date.isoformat()
+        if (start and due < start) or (end and due > end):
+            raise HTTPException(status_code=422, detail=f"Milestone due date must be between the project start ({start}) and end ({end}) dates.")
+    try:
         res = supabase.table("milestones").insert({
             "project_id": project_id,
             "title": payload.title,
@@ -812,10 +836,20 @@ def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: d
     supabase = authorized_project_client(project_id, current_user, write=True)
     if expense.project_id != project_id:
         raise HTTPException(status_code=400, detail="Expense project does not match URL")
+    if expense.expense_date:
+        try:
+            project_rows = supabase.table("projects").select("start_date").eq("id", project_id).execute().data or []
+        except Exception:
+            project_rows = []  # the start-date check is a convenience; the database still validates the expense
+        start = project_rows[0].get("start_date") if project_rows else None
+        if start and expense.expense_date.isoformat() < str(start)[:10]:
+            raise HTTPException(status_code=422, detail=f"Expense date cannot be before the project start date ({str(start)[:10]}).")
     try:
         response = supabase.rpc("record_project_expense", {"p_project_id": project_id, "p_data": expense.model_dump(mode="json", exclude_none=True)}).execute()
         _FINANCIALS_CACHE.pop(project_id, None)
         return response.data
     except Exception as exc:
         code = str(getattr(exc, "code", ""))
+        if code == "P0001" and str(getattr(exc, "message", "")) == "Insufficient project stock":
+            raise HTTPException(status_code=409, detail="Quantity used is more than the current project stock.") from exc
         raise HTTPException(status_code={"42501":403,"P0001":409,"23514":422}.get(code,503), detail="Expense was not recorded. Check stock, references and database migration.") from exc

@@ -21,7 +21,8 @@ export function dateKey(value: unknown): string | null {
 export const monthKey = (value: unknown) => dateKey(value)?.slice(0, 7) ?? null;
 export const amount = (row: ReportRow) => numeric(row.total_amount ?? row.total_payout);
 export const overtime = (row: ReportRow) => numeric(row.total_overtime_hours ?? row.overtime_hours);
-export const siteId = (row: ReportRow) => text(row.site_id ?? row.project_id, '');
+// Report rows are grouped by project; site_id is only a fallback for legacy rows.
+export const siteId = (row: ReportRow) => text(row.project_id ?? row.site_id, '');
 export const sumKnown = (rows: ReportRow[], get: (row: ReportRow) => number | null): number | null => {
   const values = rows.map(get).filter((n): n is number => n !== null);
   return !rows.length ? 0 : values.length ? values.reduce((a, b) => a + b, 0) : null;

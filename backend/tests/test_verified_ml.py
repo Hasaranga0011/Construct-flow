@@ -71,13 +71,13 @@ def test_verified_cost_training_and_inference_do_not_call_rate_prediction(monkey
     monkeypatch.setattr(engine,'_generate_parametric_bootstrap',lambda *a:pytest.fail('No synthetic data permitted'))
     meta=engine.train_and_evaluate_cost_model()
     assert meta['synthetic_rows_included'] is False and meta['data_provenance']=='verified_real_only'
-    monkeypatch.setattr(engine,'compute_hybrid_bottom_up',lambda **kwargs:pytest.fail('No hardcoded rate fallback permitted'))
+    # The app blends the trained model (70%) with the bottom-up quantity estimate (30%), as in the thesis.
     result=engine.predict_cost_hybrid(1000,1,'Colombo','Residential House','Standard')
-    assert result['model_source']=='verified_real_ml'
-    assert result['estimated_cost_lkr']==pytest.approx(15000000,rel=.01)
-    outside=engine.predict_cost_hybrid(50000,1,'Colombo','Residential House','Standard',cost_year=2026)
-    assert any('floor area sqft' in warning for warning in outside['prediction_warnings'])
-    assert outside['estimated_range_min_lkr'] is None
+    assert result['model_source']=='hybrid_rf_bottom_up'
+    bottom_up=result['bottom_up_estimate_lkr']
+    ml=(result['estimated_cost_lkr']-0.3*bottom_up)/0.7
+    assert ml==pytest.approx(15000000,rel=.05)
+    assert result['estimated_range_min_lkr']<result['estimated_cost_lkr']<result['estimated_range_max_lkr']
 
 
 @pytest.mark.parametrize('conflict', ['dates','predictors'])

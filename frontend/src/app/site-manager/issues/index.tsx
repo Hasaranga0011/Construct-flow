@@ -13,6 +13,9 @@ import { TopNav } from '@/components/common/TopNav';
 import { NoAssignedSites } from '@/components/common/NoAssignedSites';
 import { useAssignedSites } from '@/hooks/useAssignedSites';
 
+const ISSUE_TITLE_MAX = 150;
+const ISSUE_DESCRIPTION_MAX = 2000;
+
 export default function SMIssuesPage() {
   const { user } = useAuth();
   const [loadError, setLoadError] = useState('');
@@ -70,6 +73,10 @@ export default function SMIssuesPage() {
     if (submitting) return;
     if (!title.trim() || !description.trim() || !activeProjectId || !siteIds.length) {
       notify('Validation Error', 'Enter the issue details and select a project with a linked site.');
+      return;
+    }
+    if (title.trim().length > ISSUE_TITLE_MAX || description.trim().length > ISSUE_DESCRIPTION_MAX) {
+      notify('Validation Error', `Keep the title under ${ISSUE_TITLE_MAX} and the description under ${ISSUE_DESCRIPTION_MAX} characters.`);
       return;
     }
 
@@ -225,6 +232,7 @@ export default function SMIssuesPage() {
               <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                 className="w-full border border-gray-300 rounded-xl p-4 text-brand-text focus:border-brand-orange"
                 placeholder="e.g. Water leak on 2nd floor"
+                maxLength={ISSUE_TITLE_MAX}
                 value={title}
                 onChangeText={setTitle}
               />
@@ -235,6 +243,7 @@ export default function SMIssuesPage() {
               <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                 className="w-full border border-gray-300 rounded-xl p-4 text-brand-text focus:border-brand-orange h-32"
                 placeholder="Provide detailed information..."
+                maxLength={ISSUE_DESCRIPTION_MAX}
                 multiline
                 textAlignVertical="top"
                 value={description}

@@ -9,7 +9,7 @@ export function DelayRiskAssessment({ risk, compact = false }: { risk: any; comp
   const color = value === null ? '#64748B' : value >= 60 ? '#DC2626' : value >= 30 ? '#C2410C' : '#15803D';
   return <View style={{ gap: 10, minWidth: 0 }} testID="delay-risk-assessment">
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      <Text style={{ fontSize: 20, fontWeight: '700', color }}>{value === null ? '—' : `${value.toFixed(1).replace(/\.0$/, '')}%`}</Text>
+      <Text style={{ fontSize: 20, fontWeight: '700', color }}>{value === null ? '—' : `${value.toFixed(1).replace(/\.0$/, '')} / 100`}</Text>
       <Text style={{ color, fontSize: 12, fontWeight: '600', backgroundColor: `${color}12`, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 }}>{level}</Text>
     </View>
     {value !== null && <View style={{ height: 6, borderRadius: 4, backgroundColor: '#E2E8F0', overflow: 'hidden' }}><View style={{ width: `${Math.max(0, Math.min(100, value))}%`, height: 6, backgroundColor: color }} /></View>}

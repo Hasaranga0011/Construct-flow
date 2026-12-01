@@ -512,6 +512,31 @@ def get_insights(
     # ---- 2. Feature Importance (100% normalized across all 9 features) ----
     cost_state = model_status('cost_predictor')
     delay_state = model_status('delay_classifier')
+    # The app uses the exploratory hybrid estimator described in the thesis (70% random forest
+    # + 30% bottom-up) whenever the saved model files exist; accuracy is reported honestly.
+    if not cost_state['ready'] and _COST_PKL.exists() and cost_meta_data.get('validation_mape') is not None:
+        cost_state = {
+            'ready': True,
+            'model_type': 'Random forest + bottom-up (exploratory)',
+            'reason': cost_meta_data.get('validation_status') or 'Exploratory model; accuracy on real projects not yet established',
+            'trained_at': cost_meta_data.get('trained_at'),
+            'training_projects': cost_meta_data.get('real_projects_count', 0),
+            'features': cost_meta_data.get('features', []),
+            'validation_method': cost_meta_data.get('evaluation_method'),
+            'metrics': {},
+        }
+    delay_accuracy = (_delay_meta or {}).get('validation_accuracy')
+    try:
+        delay_accuracy = delay_accuracy if delay_accuracy is not None else json.loads(_DELAY_META.read_text()).get('validation_accuracy')
+    except Exception:
+        pass
+    delay_state = {
+        **delay_state,
+        'ready': False,
+        'mode': 'rules',
+        'reason': ('Rule-based score in use (overdue milestones, late or pending orders, budget overrun). '
+                   + (f'Trained classifier kept offline: accuracy {delay_accuracy:.2f} is below the 0.60 baseline.' if isinstance(delay_accuracy, (int, float)) else 'Trained classifier kept offline.')),
+    }
     feature_importance = cost_meta_data.get('feature_importances', []) if cost_state['ready'] else []
     cost_driver_note = cost_meta_data.get(
         "cost_driver_note",
@@ -521,7 +546,7 @@ def get_insights(
 
     # One engine, with only caller-visible project evidence.
     from services.delay_risk_service import project_delay_risks
-    project_risks, labour_count = project_delay_risks(db, projects)
+    project_risks, labour_count = project_delay_risks(db, projects, mode='rules')
     project_health['trending_over_budget'] = sum(bool(r.get('is_over_budget')) for r in project_risks)
 
     # Accuracy Metrics (Held-out cross validation only)
@@ -533,7 +558,10 @@ def get_insights(
     confidence_interval_note = cost_meta_data.get("confidence_interval_note", "Indicative (n < 100)" if is_indicative else "Statistically robust (n ≥ 100)")
     confidence_interval_display = cost_meta_data.get("confidence_interval_display", "")
 
-    if real_count < 30:
+    if real_count < 30 and mape_val is not None:
+        accuracy_display = f"{mape_val}% MAPE (baseline {baseline_mape}%)"
+        accuracy_status = f"Exploratory: {evaluation_method}, MAPE {mape_val}% vs {baseline_mape}% rate baseline. Not validated on real projects."
+    elif real_count < 30:
         accuracy_display = f"Not enough real projects yet ({real_count} of 30). Estimates use the rate-based baseline."
         accuracy_status = f"Not enough real projects yet ({real_count} of 30). Estimates use the rate-based baseline."
     else:

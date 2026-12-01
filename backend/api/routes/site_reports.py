@@ -5,6 +5,7 @@ from core.notification_helper import create_notifications, create_notification
 from core.database import client_for_token
 from core.security import get_current_user
 from datetime import date as Date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 router = APIRouter(
     prefix="/site-reports",
@@ -13,9 +14,11 @@ router = APIRouter(
 
 
 class MaterialUsed(BaseModel):
-    name: str
-    qty: float
+    name: str = Field(min_length=1, max_length=200)
+    qty: float = Field(gt=0, allow_inf_nan=False)
     unit: Optional[str] = None
+    # Set when the material was picked from project stock; that quantity is deducted from stock.
+    material_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class SiteReportCreate(BaseModel):
@@ -33,6 +36,9 @@ class SiteReportCreate(BaseModel):
     def valid_date(cls, value):
         if Date.fromisoformat(value).isoformat() != value:
             raise ValueError("Date must use YYYY-MM-DD")
+        # A daily report describes work already done, so it cannot be dated after today (Sri Lanka time).
+        if Date.fromisoformat(value) > datetime.now(ZoneInfo("Asia/Colombo")).date():
+            raise ValueError("Report date cannot be in the future")
         return value
 
     @field_validator("work_completed")
@@ -44,6 +50,15 @@ class SiteReportCreate(BaseModel):
 
 
 
+def project_start_date(supabase, project_id):
+    """Project start date as YYYY-MM-DD, or None if it cannot be read."""
+    try:
+        rows = supabase.table("projects").select("start_date").eq("id", project_id).execute().data or []
+    except Exception:
+        return None
+    return str(rows[0]["start_date"])[:10] if rows and rows[0].get("start_date") else None
+
+
 @router.post("/")
 def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(get_current_user)):
     """Submit a daily site report. Only site managers assigned to the project may do this."""
@@ -51,6 +66,10 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
         raise HTTPException(status_code=403, detail="Only site managers can submit site reports")
 
     supabase = client_for_token(current_user["token"])
+
+    project_start = project_start_date(supabase, payload.project_id)
+    if project_start and payload.date < project_start:
+        raise HTTPException(status_code=422, detail=f"Report date cannot be before the project start date ({project_start}).")
 
     # Verify the site manager is actually assigned to this project.
     if current_user["role"] == "site_manager":
@@ -102,11 +121,18 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
-        res = supabase.table("site_reports").insert(report_data).execute()
-        if not res.data:
-            raise HTTPException(status_code=400, detail="Failed to create site report")
-
-        report = res.data[0]
+        uses_stock = any(m.material_id for m in (payload.materials_used or []))
+        if uses_stock:
+            # Saves the report and deducts the used stock together, or neither.
+            saved = supabase.rpc("submit_site_report_with_usage", {"p_report": report_data}).execute().data
+            report = saved[0] if isinstance(saved, list) and saved else saved
+            if not report:
+                raise HTTPException(status_code=400, detail="Failed to create site report")
+        else:
+            res = supabase.table("site_reports").insert(report_data).execute()
+            if not res.data:
+                raise HTTPException(status_code=400, detail="Failed to create site report")
+            report = res.data[0]
 
         # Notify PM and client about the new report.
         try:
@@ -147,9 +173,16 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
     except HTTPException:
         raise
     except Exception as e:
-        err_msg = str(e)
-        if "site_reports_unique_day" in err_msg or "23505" in err_msg:
+        err_msg = str(getattr(e, "message", None) or e)
+        code = str(getattr(e, "code", "") or "")
+        if "site_reports_unique_day" in err_msg or "23505" in err_msg or code == "23505":
             raise HTTPException(status_code=409, detail="A report has already been submitted for this project today.")
+        if code == "P0001":
+            raise HTTPException(status_code=422, detail=err_msg)
+        if code == "42501":
+            raise HTTPException(status_code=403, detail=err_msg)
+        if code == "PGRST202" or "submit_site_report_with_usage" in err_msg:
+            raise HTTPException(status_code=503, detail="Stock usage needs the latest database update (20261201_site_report_stock_usage.sql).")
         raise HTTPException(status_code=500, detail=err_msg)
 
 

@@ -127,7 +127,7 @@ class CreateUserRequest(BaseModel):
     send_email: bool = True
     password: Optional[str] = None  # If None, a secure random password is generated
     worker_type: Optional[str] = None
-    daily_rate: Optional[float] = None
+    daily_rate: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 
 
 @router.post("/users")

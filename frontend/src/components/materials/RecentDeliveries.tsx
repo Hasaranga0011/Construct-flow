@@ -3,6 +3,8 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+import { orderItemLabel } from '../../utils/procurement';
+import { withMaterialNames } from '../../utils/materialNames';
 
 const DeliveryRow = ({ title, project, time }: { title: string, project: string, time: string }) => {
   return (
@@ -61,8 +63,8 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         let query = supabase
           .from('purchase_orders')
           .select(`
-            id, items, status,
-            actual_delivery, created_at, updated_at, project_id,
+            id, items, status, material_id,
+            actual_delivery, created_at, received_at, project_id,
             projects!inner(name)
           `)
           .eq('status', 'Received');
@@ -74,12 +76,13 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         }
 
         const { data, error } = await query
-          .order('updated_at', { ascending: false })
+          .order('received_at', { ascending: false, nullsFirst: false })
           .limit(5);
 
         if (error) throw error;
 
-        if (isMounted) setDeliveries(data || []);
+        const named = await withMaterialNames(data || []);
+        if (isMounted) setDeliveries(named);
       } catch (error) {
         console.warn('Failed to load recent deliveries:', error);
       } finally {
@@ -106,15 +109,14 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
         ) : (
           deliveries.map(d => {
             const projectName = d.projects?.name || 'Unknown';
-            const items = d.items;
-            const itemsStr = typeof items === 'string' ? items : 'Materials';
+            const itemsStr = d.items || d.material_name ? orderItemLabel(d, true) : 'Materials';
 
             return (
               <DeliveryRow
                 key={d.id}
                 title={`${itemsStr} received`}
                 project={projectName}
-                time={d.updated_at ? new Date(d.updated_at).toLocaleDateString() : (d.actual_delivery ? new Date(d.actual_delivery).toLocaleDateString() : new Date(d.created_at).toLocaleDateString())}
+                time={d.received_at ? new Date(d.received_at).toLocaleDateString() : (d.actual_delivery ? new Date(d.actual_delivery).toLocaleDateString() : new Date(d.created_at).toLocaleDateString())}
               />
             );
           })
