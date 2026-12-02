@@ -57,9 +57,7 @@ def test_short_close_requires_a_reason():
         po.OrderCloseShort(reason="x")
 
 
-def test_expense_cannot_deduct_stock(monkeypatch):
-    monkeypatch.setattr(projects, "authorized_project_client", lambda *a, **k: SimpleNamespace())
-    expense = ExpenseCreate(project_id="p1", title="Cement used", amount=100, category="Material", material_id="m1", quantity_used=5)
-    with pytest.raises(HTTPException) as exc:
-        projects.add_project_expense("p1", expense, PM)
-    assert exc.value.status_code == 422 and "site report" in exc.value.detail
+def test_expense_cannot_deduct_stock():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        ExpenseCreate(project_id="p1", title="Cement used", amount=100, category="Equipment", material_id="m1", quantity_used=5)

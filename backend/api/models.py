@@ -261,6 +261,19 @@ class ExpenseCreate(ExpenseBase):
             raise ValueError('Expense title must contain 1 to 200 characters')
         return value
 
+    @model_validator(mode='after')
+    def category_rules(self):
+        # Purchase orders and payroll already reach project cost; expenses are other spending.
+        category = (self.category or 'Other').strip()
+        if category not in {'Equipment', 'Other'}:
+            raise ValueError('Expense category must be Equipment or Other. Materials come from purchase orders and wages from payroll.')
+        if category == 'Other' and len((self.description or '').strip()) < 3:
+            raise ValueError('Enter the reason for an "Other" expense')
+        if self.material_id or self.quantity_used:
+            raise ValueError('Materials are costed through purchase orders and used through site reports, not expenses')
+        self.category = category
+        return self
+
     @field_validator('amount')
     @classmethod
     def amount_positive(cls, value):

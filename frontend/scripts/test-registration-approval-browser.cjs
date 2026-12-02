@@ -1,6 +1,6 @@
-const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const {chromium}=require('./browser-options.cjs').playwright(),assert=require('node:assert/strict');
 const preview=process.env.UI_AUDIT_URL||'http://127.0.0.1:8096';
-(async()=>{const browser=await chromium.launch({channel:'chrome',headless:true});const pageFor=require('./workflow-browser-fixture.cjs')({browser,seen:[],preview});try{
+(async()=>{const browser=await chromium.launch(require('./browser-options.cjs').launchOptions());const pageFor=require('./workflow-browser-fixture.cjs')({browser,seen:[],preview});try{
  for(const portal of ['pm','site-manager','worker','client','supplier']){
   const {page,context}=await pageFor(portal);page.setDefaultNavigationTimeout(120000);
   let approved=false;

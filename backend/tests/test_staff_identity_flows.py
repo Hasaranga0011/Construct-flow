@@ -133,5 +133,5 @@ def test_assigned_site_manager_can_only_use_expense_scope(monkeypatch):
         def execute(self):return NS(data={'id':'expense'})
     monkeypatch.setattr(projects,'authorized_project_client',lambda pid,user,write:DB() if write else pytest.fail('Site manager must use operational scope'))
     from api.models import ExpenseCreate
-    result=projects.add_project_expense('project',ExpenseCreate(project_id='project',title='Transport',amount=25,expense_date='2026-11-23',category='Other'),{'id':'sm','role':'site_manager','token':'fixture'})
+    result=projects.add_project_expense('project',ExpenseCreate(project_id='project',title='Transport',amount=25,expense_date='2026-11-23',category='Other',description='Lorry to site'),{'id':'sm','role':'site_manager','token':'fixture'})
     assert result['id']=='expense' and called[0][0]=='record_project_expense'

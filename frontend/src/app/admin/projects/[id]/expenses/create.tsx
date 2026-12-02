@@ -1,7 +1,7 @@
 import { DateField } from '@/components/common/DateField';
 import { getApiUrl } from '../../../../../lib/apiUrl';
 import { BoqItemSelect } from '@/components/projects/BoqItemSelect';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -13,17 +13,16 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { colomboToday } from '@/utils/procurement';
 import { apiErrorMessage } from '../../../../../services/api';
 
-const EXPENSE_CATEGORIES = ['Material', 'Labour', 'Equipment', 'Other'] as const;
+// Materials (purchase orders) and wages (payroll) reach project cost automatically,
+// so expenses cover only other spending. "Other" needs a reason.
+const EXPENSE_CATEGORIES = ['Equipment', 'Other'] as const;
 
 export default function AdminCreateExpensePage() {
   const { isMobile } = useResponsive();
   const { id: projectId } = useLocalSearchParams();
   const router = useRouter();
 
-  const [category, setCategory] = useState<string>('Material');
-  const [materials, setMaterials] = useState<any[]>([]);
-  const [selectedMaterialId, setSelectedMaterialId] = useState<string>('');
-  const [quantityUsed, setQuantityUsed] = useState<string>('');
+  const [category, setCategory] = useState<string>('Equipment');
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -33,45 +32,17 @@ export default function AdminCreateExpensePage() {
   const [loading, setLoading] = useState(false);
   const [boqItemId, setBoqItemId] = useState('');
 
-  useEffect(() => {
-    const pid = Array.isArray(projectId) ? projectId[0] : projectId;
-    if (!pid) return;
-    supabase
-      .from('materials')
-      .select('id, name, unit, unit_price, current_stock, quantity')
-      .eq('project_id', pid)
-      .order('name')
-      .then(({ data }) => {
-        if (data) setMaterials(data);
-      });
-  }, [projectId]);
-
-  const selectedMaterial = materials.find(m => m.id === selectedMaterialId);
-
-  const handleSelectMaterial = (mat: any) => {
-    setSelectedMaterialId(mat.id);
-    if (!form.title.trim()) {
-      setForm(prev => ({ ...prev, title: `${mat.name} Usage` }));
-    }
-    const qtyNum = parseFloat(quantityUsed);
-    const price = Number(mat.unit_price || 0);
-    if (!isNaN(qtyNum) && qtyNum > 0 && price > 0) {
-      setForm(prev => ({ ...prev, amount: '0' }));
-    }
-  };
-
-  const handleQuantityChange = (val: string) => {
-    setQuantityUsed(val);
-    const qtyNum = parseFloat(val);
-    const price = Number(selectedMaterial?.unit_price || 0);
-    if (!isNaN(qtyNum) && qtyNum > 0 && price > 0) {
-      setForm(prev => ({ ...prev, amount: '0' }));
-    }
-  };
-
   const handleSubmit = async () => {
-    if (!form.title || !form.amount) {
+    if (!form.title.trim() || !form.amount) {
       toast.error('Title and Amount are required');
+      return;
+    }
+    if (!(Number(form.amount) > 0)) {
+      toast.error('Amount must be greater than zero.');
+      return;
+    }
+    if (category === 'Other' && form.description.trim().length < 3) {
+      toast.error('Enter the reason for this "Other" expense.');
       return;
     }
 
@@ -98,11 +69,6 @@ export default function AdminCreateExpensePage() {
         expense_date: form.expense_date,
         category,
       };
-      // Expenses record money only. Material usage (stock deduction) is recorded once,
-      // in the daily site report, so the same usage can never be deducted twice.
-      if (category === 'Material' && selectedMaterialId) {
-        payload.material_id = selectedMaterialId;
-      }
 
       const response = await fetch(`${getApiUrl()}/projects/${payload.project_id}/expenses`, {
         method: 'POST',
@@ -157,55 +123,12 @@ export default function AdminCreateExpensePage() {
                 </Pressable>
               ))}
             </View>
-            {/* Project cost already includes received purchase orders and paid payslips. */}
-            {(category === 'Material' || category === 'Labour') && (
-              <View className="mt-3 p-3 rounded-xl bg-blue-50 dark:bg-gray-800 border border-blue-200 dark:border-gray-700">
-                <Text className="text-xs text-blue-900 dark:text-blue-200 leading-5">
-                  {category === 'Material'
-                    ? 'Only for cash or local purchases made without a purchase order. Materials ordered through Purchase Orders are added to the project cost automatically when they are received.'
-                    : 'Only for casual labour not paid through payroll. Paid worker and staff payslips are added to the project cost automatically.'}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* Material Selection & Auto Stock Deduction */}
-          {category === 'Material' && materials.length > 0 && (
-            <View className="mb-5 bg-orange-50/70 dark:bg-gray-800/60 border border-orange-200 dark:border-gray-700 rounded-2xl p-4">
-              <Text className="text-xs font-bold text-gray-800 dark:text-gray-200 mb-2">
-                Link to a project material (optional)
-              </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
-                <View className="flex-row gap-2">
-                  {materials.map((mat) => {
-                    const active = selectedMaterialId === mat.id;
-                    return (
-                      <Pressable
-                        key={mat.id}
-                        onPress={() => handleSelectMaterial(mat)}
-                        className={`px-3 py-2 rounded-xl border ${
-                          active
-                            ? 'bg-brand-orange border-brand-orange'
-                            : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700'
-                        }`}
-                      >
-                        <Text className={`text-xs font-bold ${active ? 'text-white' : 'text-gray-800 dark:text-gray-200'}`}>
-                          {mat.name}
-                        </Text>
-                        <Text className={`text-[10px] ${active ? 'text-orange-100' : 'text-gray-500'}`}>
-                          Stock: {mat.current_stock ?? 0} {mat.unit || 'units'} • Rs. {mat.unit_price || 0}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </ScrollView>
-
-              <Text className="text-xs text-gray-600 dark:text-gray-400 leading-5">
-                This records the cost only. Material used on site is deducted from stock in the daily site report (Site Manager → Reports → Materials Used).
+            <View className="mt-3 p-3 rounded-xl bg-blue-50 dark:bg-gray-800 border border-blue-200 dark:border-gray-700">
+              <Text className="text-xs text-blue-900 dark:text-blue-200 leading-5">
+                Materials bought through Purchase Orders and wages paid through Payroll are added to the project cost automatically. Record only other spending here (equipment hire, transport, small cash purchases, casual labour).
               </Text>
             </View>
-          )}
+          </View>
 
           <View className="mb-4">
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-300 font-bold mb-2">Expense Title *</Text>
@@ -223,7 +146,6 @@ export default function AdminCreateExpensePage() {
 
           <View className="mb-4">
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-300 font-bold mb-2">Amount (Rs.) *</Text>
-            {category === 'Material' && !!selectedMaterialId && Number(quantityUsed) > 0 && <Text className="text-sm text-slate-500 mb-3">Stock usage is recorded at Rs. 0 additional expense: received goods are already included in project cost. Record transport or other additional charges separately.</Text>}
             <View className="flex-row items-center bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3">
               <Ionicons name="cash-outline" size={20} color="#EF4444" className="mr-3" />
               <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
@@ -232,7 +154,7 @@ export default function AdminCreateExpensePage() {
                 placeholderTextColor="#9CA3AF"
                 keyboardType="numeric"
                 value={form.amount}
-                editable={!(category === 'Material' && !!selectedMaterialId && Number(quantityUsed) > 0)}
+                editable
                 onChangeText={(t) => setForm({...form, amount: t})}
               />
             </View>
@@ -246,7 +168,7 @@ export default function AdminCreateExpensePage() {
           </View>
 
           <View className="mb-6">
-            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-300 font-bold mb-2">Description (Optional)</Text>
+            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-300 font-bold mb-2">{category === 'Other' ? 'Reason *' : 'Description (Optional)'}</Text>
             <View className="bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 min-h-[100px]">
               <TextInput maxFontSizeMultiplier={1.3}
                 className="flex-1 text-gray-800 dark:text-white font-medium text-left align-top"

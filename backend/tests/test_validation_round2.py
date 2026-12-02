@@ -12,11 +12,23 @@ from api.routes.admin import CreateUserRequest
 @pytest.mark.parametrize("title,amount", [("   ", 100), ("Transport", 0), ("Transport", -5), ("x" * 201, 100)])
 def test_expense_needs_title_and_positive_amount(title, amount):
     with pytest.raises(ValidationError):
-        ExpenseCreate(project_id="p1", title=title, amount=amount)
+        ExpenseCreate(project_id="p1", title=title, amount=amount, category="Equipment")
 
 
 def test_valid_expense_is_trimmed():
-    assert ExpenseCreate(project_id="p1", title="  Lorry hire ", amount=8000).title == "Lorry hire"
+    assert ExpenseCreate(project_id="p1", title="  Lorry hire ", amount=8000, category="Equipment").title == "Lorry hire"
+
+
+@pytest.mark.parametrize("category", ["Material", "Labour", "Fuel"])
+def test_only_equipment_and_other_categories(category):
+    with pytest.raises(ValidationError):
+        ExpenseCreate(project_id="p1", title="Cement", amount=500, category=category, description="cash buy")
+
+
+def test_other_needs_a_reason():
+    with pytest.raises(ValidationError):
+        ExpenseCreate(project_id="p1", title="Tea for workers", amount=1200, category="Other")
+    assert ExpenseCreate(project_id="p1", title="Tea for workers", amount=1200, category="Other", description="Site meeting").category == "Other"
 
 
 @pytest.mark.parametrize("field", ["name", "location"])
@@ -77,26 +89,20 @@ class _Rows:
         return Q()
 
 
-def test_material_expense_matching_a_received_order_is_flagged():
+def test_expense_matching_a_received_order_is_flagged():
     from api.routes.projects import _already_in_project_cost
     db = _Rows({"purchase_orders": [{"po_number": "PO-7", "total_price": 500000, "status": "Received"}]})
-    message = _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Cement", amount=500000, category="Material"))
+    message = _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Cement", amount=500000, category="Other", description="cement bill"))
     assert message and "PO-7" in message
 
 
-def test_cash_material_purchase_is_allowed():
+def test_other_amounts_are_allowed():
     from api.routes.projects import _already_in_project_cost
     db = _Rows({"purchase_orders": [{"po_number": "PO-7", "total_price": 500000, "status": "Received"}]})
-    assert _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Nails (cash)", amount=3500, category="Material")) is None
+    assert _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Nails (cash)", amount=3500, category="Other", description="local shop")) is None
 
 
-def test_labour_expense_matching_a_paid_payslip_is_flagged():
+def test_expense_matching_a_paid_payslip_is_flagged():
     from api.routes.projects import _already_in_project_cost
     db = _Rows({"salary_slips": [{"total_amount": 5500, "status": "Paid"}]})
-    assert _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Mason wage", amount=5500, category="Labour"))
-
-
-def test_other_categories_are_not_checked():
-    from api.routes.projects import _already_in_project_cost
-    db = _Rows({"purchase_orders": [{"po_number": "PO-7", "total_price": 8000, "status": "Received"}]})
-    assert _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Lorry hire", amount=8000, category="Equipment")) is None
+    assert _already_in_project_cost(db, "p1", ExpenseCreate(project_id="p1", title="Mason wage", amount=5500, category="Other", description="wage"))

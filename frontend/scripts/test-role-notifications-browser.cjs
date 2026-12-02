@@ -1,9 +1,9 @@
 /* Synthetic data only: no live notifications, business records or emails. */
-const {chromium}=require('playwright');
+const {chromium}=require('./browser-options.cjs').playwright();
 const assert=require('node:assert/strict');
 const preview=process.env.UI_AUDIT_URL||'http://127.0.0.1:8096';
 (async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await chromium.launch(require('./browser-options.cjs').launchOptions());
  const seen=[],pageFor=require('./workflow-browser-fixture.cjs')({browser,seen,preview});
  const roles={admin:'/admin/projects',pm:'/pm/payroll','site-manager':'/site-manager/attendance',supplier:'/supplier/orders',client:'/client/project',worker:'/worker/attendance'};
  try{

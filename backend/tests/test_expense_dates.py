@@ -11,7 +11,7 @@ TODAY = datetime.now(ZoneInfo('Asia/Colombo')).date()
 
 
 def expense(day):
-    return ExpenseCreate(project_id='p1', title='Cement used', amount=1500, expense_date=day.isoformat())
+    return ExpenseCreate(project_id='p1', title='Mixer hire', amount=1500, category='Equipment', expense_date=day.isoformat())
 
 
 def test_future_expense_date_is_rejected():

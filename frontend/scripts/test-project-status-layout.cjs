@@ -1,9 +1,9 @@
 /* Mixed labels and long addresses, with all remote requests intercepted. */
-const {chromium}=require('playwright');
+const {chromium}=require('./browser-options.cjs').playwright();
 const assert=require('node:assert/strict');
 const preview=process.env.UI_AUDIT_URL||'http://127.0.0.1:8096';
 (async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await chromium.launch(require('./browser-options.cjs').launchOptions());
  const seen=[],pageFor=require('./workflow-browser-fixture.cjs')({browser,seen,preview});
  try{
   for(const portal of ['admin','pm']){

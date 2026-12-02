@@ -840,24 +840,21 @@ async def apply_boq_to_existing_project(
 def _already_in_project_cost(supabase, project_id: str, expense) -> Optional[str]:
     """Project cost already includes received purchase orders and paid payslips.
     A manual expense with the same amount is almost certainly the same money entered twice."""
-    category = (expense.category or "").strip().lower()
     amount = float(expense.amount or 0)
-    if category not in {"material", "labour"} or amount <= 0:
+    if amount <= 0:
         return None
     try:
-        if category == "material":
-            rows = supabase.table("purchase_orders").select("po_number,total_price,status").eq("project_id", project_id).execute().data or []
-            for row in rows:
-                if row.get("status") in {"Received", "Delivered"} and abs(float(row.get("total_price") or 0) - amount) < 1:
-                    return (f"Purchase order {row.get('po_number') or ''} (Rs. {amount:,.2f}) is already counted in the project cost when it is received. "
-                            "Add a material expense only for cash purchases made outside purchase orders.")
-        else:
-            rows = supabase.table("salary_slips").select("total_amount,total_pay,status").eq("project_id", project_id).eq("status", "Paid").execute().data or []
-            for row in rows:
-                paid = float(row.get("total_amount") or row.get("total_pay") or 0)
-                if abs(paid - amount) < 1:
-                    return (f"A paid payslip of Rs. {amount:,.2f} is already counted in the project cost. "
-                            "Add a labour expense only for casual labour that is not paid through payroll.")
+        rows = supabase.table("purchase_orders").select("po_number,total_price,status").eq("project_id", project_id).execute().data or []
+        for row in rows:
+            if row.get("status") in {"Received", "Delivered"} and abs(float(row.get("total_price") or 0) - amount) < 1:
+                return (f"Purchase order {row.get('po_number') or ''} (Rs. {amount:,.2f}) is already counted in the project cost when it is received. "
+                        "Do not add it again as an expense.")
+        rows = supabase.table("salary_slips").select("total_amount,total_pay,status").eq("project_id", project_id).eq("status", "Paid").execute().data or []
+        for row in rows:
+            paid = float(row.get("total_amount") or row.get("total_pay") or 0)
+            if abs(paid - amount) < 1:
+                return (f"A paid payslip of Rs. {amount:,.2f} is already counted in the project cost. "
+                        "Do not add it again as an expense.")
     except Exception:
         return None  # the check is a safeguard; it never blocks an expense on its own failure
     return None

@@ -1,7 +1,7 @@
-const {chromium}=require('playwright');
+const {chromium}=require('./browser-options.cjs').playwright();
 const assert=require('node:assert/strict');
 (async()=>{
- const browser=await chromium.launch({channel:'chrome',headless:true});
+ const browser=await chromium.launch(require('./browser-options.cjs').launchOptions());
  const preview=process.env.UI_AUDIT_URL||'http://127.0.0.1:8096';
  const pageFor=require('./workflow-browser-fixture.cjs')({browser,seen:[],preview});
  try{
