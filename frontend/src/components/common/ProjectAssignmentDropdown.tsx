@@ -4,7 +4,7 @@ import { ContentScrollView as ScrollView } from '@/components/common/ContentScro
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AnchoredOverlay } from './AnchoredOverlay';
 
-type AssignmentUser = { id: string; full_name?: string | null; email?: string | null };
+type AssignmentUser = { id: string; full_name?: string | null; email?: string | null; unavailable_reason?: string | null };
 interface ProjectAssignmentDropdownProps {
   label: string; users: AssignmentUser[]; selectedIds: string[]; multiple?: boolean;
   onChange: (ids: string[]) => void;
@@ -32,10 +32,17 @@ export const ProjectAssignmentDropdown = ({ label, users, selectedIds, multiple 
         <Pressable style={{ minHeight: 44, minWidth: 44 }} accessibilityLabel={`Close ${label}`} onPress={() => setOpen(false)} className="min-h-[44px] min-w-[44px] items-center justify-center"><Ionicons name="close" size={22} color="#6B7280" /></Pressable>
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-        {users.length ? users.map(user => <Pressable style={{ minHeight: 44, minWidth: 44 }} key={user.id} accessibilityRole="checkbox" accessibilityState={{ checked: selectedIds.includes(user.id) }} onPress={() => toggleUser(user.id)} className={`min-h-[44px] flex-row items-center px-4 py-3 border-b border-gray-100 ${selectedIds.includes(user.id) ? 'bg-orange-50' : ''}`}>
-          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="flex-1 min-w-0 pr-2 text-gray-700">{user.full_name || user.email}</Text>
-          {selectedIds.includes(user.id) && <Ionicons name="checkmark" size={18} color="#F97316" />}
-        </Pressable>) : <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="p-4 text-gray-500">No users available</Text>}
+        {users.length ? users.map(user => {
+          const selected = selectedIds.includes(user.id);
+          const blocked = !!user.unavailable_reason && !selected;
+          return <Pressable style={{ minHeight: 44, minWidth: 44 }} key={user.id} disabled={blocked} accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: blocked }} onPress={() => toggleUser(user.id)} className={`min-h-[44px] flex-row items-center px-4 py-3 border-b border-gray-100 ${selected ? 'bg-orange-50' : ''} ${blocked ? 'opacity-60' : ''}`}>
+          <View className="flex-1 min-w-0 pr-2">
+            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700">{user.full_name || user.email}</Text>
+            {!!user.unavailable_reason && <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500">{user.unavailable_reason} · one active project per site manager</Text>}
+          </View>
+          {selected && <Ionicons name="checkmark" size={18} color="#F97316" />}
+        </Pressable>;
+        }) : <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="p-4 text-gray-500">No users available</Text>}
       </ScrollView>
       {multiple && <Pressable style={{ minHeight: 44, minWidth: 44 }} onPress={() => setOpen(false)} className="min-h-[44px] items-center justify-center bg-brand-orange px-4 py-3"><Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="font-semibold text-white">Done</Text></Pressable>}
     </AnchoredOverlay>

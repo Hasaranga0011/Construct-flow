@@ -1,3 +1,4 @@
+import { withSiteManagerAvailability } from '@/lib/siteManagerAvailability';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { DateField } from '@/components/common/DateField';
 import { getApiUrl } from '../../../lib/apiUrl';
@@ -75,7 +76,9 @@ export default function AdminProjectsCreatePage() {
           const norm = (r?: string | null) => String(r || '').trim().toLowerCase().replace(/\s+/g, '_');
           setPms(allProfiles.filter(u => ['pm', 'project_manager', 'manager'].includes(norm(u.role))));
           setClients(allProfiles.filter(u => norm(u.role) === 'client'));
-          setSiteManagers(allProfiles.filter(u => ['site_manager', 'sitemanager'].includes(norm(u.role))));
+          const managers = allProfiles.filter(u => ['site_manager', 'sitemanager'].includes(norm(u.role)));
+          setSiteManagers(managers);
+          withSiteManagerAvailability(managers).then(marked => { if (isMounted) setSiteManagers(marked); });
           setAvailableWorkers(allProfiles.filter(u => norm(u.role) === 'worker'));
           setSuppliers(allProfiles.filter(u => norm(u.role) === 'supplier'));
           setAdmins(allProfiles.filter(u => ['admin', 'super_admin', 'superadmin'].includes(norm(u.role))));

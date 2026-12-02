@@ -29,6 +29,7 @@ for assignment_role in ('site_manager', 'worker', 'supplier', 'admin'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved {assignment_role} assignment')
 # Raised by the one_worker_project trigger (migration 20261123_staff_identity_payroll.sql).
 WORKER_PROJECT_CONFLICT = 'Worker is assigned to another project. Remove the previous assignment before assigning a new project.'
+SITE_MANAGER_PROJECT_CONFLICT = 'Site manager is assigned to another active project. Remove the previous assignment before assigning a new project.'
 PROJECT_VALIDATION_MESSAGES.add(WORKER_PROJECT_CONFLICT)
 
 router = APIRouter(
@@ -173,6 +174,10 @@ def save_project(client, data, project_id=None):
                        message if message in PROJECT_VALIDATION_MESSAGES else 'unclassified')
         if code == 'P0001' and message in PROJECT_VALIDATION_MESSAGES:
             raise HTTPException(status_code=422, detail=message) from exc
+        if code == '23505' and message == SITE_MANAGER_PROJECT_CONFLICT:
+            other = str(getattr(exc, 'details', '') or '').strip()
+            where = f' ({other})' if other and len(other) <= 200 else ''
+            raise HTTPException(status_code=409, detail=f'A selected site manager is already assigned to another active project{where}. A site manager works on one project at a time. Remove them from that project first, or mark that project Completed.') from exc
         if code == '23505' and message == WORKER_PROJECT_CONFLICT:
             raise HTTPException(status_code=409, detail='A selected worker is already assigned to another project. Remove the worker from that project first, then assign them here.') from exc
         details = {
@@ -752,8 +757,9 @@ def get_project_financials(project_id: str, current_user: dict = Depends(get_cur
             elif order.get("status") in {"Pending Delivery", "Confirmed"}:
                 committed_cost += value
 
-        salary_res = supabase.table("salary_slips").select("total_amount,total_pay").eq("project_id", project_id).eq("status", "Paid").execute()
-        actual_payroll = sum(float(r.get("total_amount") if r.get("total_amount") is not None else r.get("total_pay") or 0) for r in (salary_res.data or []))
+        salary_res = supabase.table("salary_slips").select("total_amount,total_pay,counts_in_project_cost").eq("project_id", project_id).eq("status", "Paid").execute()
+        # Project manager salary is company overhead (counts_in_project_cost = false).
+        actual_payroll = sum(float(r.get("total_amount") if r.get("total_amount") is not None else r.get("total_pay") or 0) for r in (salary_res.data or []) if r.get("counts_in_project_cost", True) is not False)
 
         # Actual: project expenses
         expense_res = supabase.table("project_expenses") \

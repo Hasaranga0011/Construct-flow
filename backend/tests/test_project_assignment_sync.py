@@ -11,6 +11,7 @@ from fastapi import HTTPException
     ('23503', 'private schema constraint', 422, 'no longer available'),
     ('23505', 'private schema constraint', 409, 'duplicate'),
     ('23505', projects.WORKER_PROJECT_CONFLICT, 409, 'already assigned to another project'),
+    ('23505', projects.SITE_MANAGER_PROJECT_CONFLICT, 409, 'one project at a time'),
     ('22P02', 'private SQL value', 422, 'invalid format'),
     ('42501', 'private SQL policy', 403, 'permission'),
     ('42703', 'private missing column', 503, 'Reference:'),
@@ -74,3 +75,18 @@ def test_update_preserves_omitted_assignments_and_explicit_clear(monkeypatch):
     projects.update_project("proj-123", ProjectUpdate(name="Renamed", workers=[]), object(), {"id": "admin-1", "role": "super_admin"})
     assert setup_calls == ["proj-123"]
     assert client.calls == [("save_project_with_assignments", {"p_project_id": "proj-123", "p_data": {"name": "Renamed", "workers": []}})]
+
+
+def test_site_manager_conflict_names_the_other_project():
+    class Failure(Exception):
+        pass
+    failure = Failure('x')
+    failure.code, failure.message, failure.details = '23505', projects.SITE_MANAGER_PROJECT_CONFLICT, 'Matara House'
+    class FailedClient:
+        def rpc(self, *args):
+            raise failure
+    with pytest.raises(HTTPException) as caught:
+        projects.save_project(FailedClient(), {})
+    assert caught.value.status_code == 409
+    assert 'Matara House' in caught.value.detail
+

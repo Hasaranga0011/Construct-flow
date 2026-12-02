@@ -1,3 +1,4 @@
+import { withSiteManagerAvailability } from '@/lib/siteManagerAvailability';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { getApiUrl } from '../../../../lib/apiUrl';
 import React, { useEffect, useState } from 'react';
@@ -72,7 +73,10 @@ export default function AdminProjectEditPage() {
 
         if (pmData.data) setPms(pmData.data);
         if (clientData.data) setClients(clientData.data);
-        if (smData.data) setSiteManagers(smData.data);
+        if (smData.data) {
+          setSiteManagers(smData.data);
+          withSiteManagerAvailability(smData.data, String(id)).then(setSiteManagers);
+        }
         if (workerData.data) setAvailableWorkers(workerData.data);
         if (supplierData.data) setSuppliers(supplierData.data);
         if (adminData.data) setAdmins(adminData.data);
