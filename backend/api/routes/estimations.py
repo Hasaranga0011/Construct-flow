@@ -130,8 +130,10 @@ def create_estimation(estimation: EstimationCreate, request: Request, current_us
         created["longitude"] = estimation.longitude
         created["project_id"] = estimation.project_id
         return created
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to create estimation")
 
 @router.post("/predict", dependencies=[Depends(require_manager_or_admin)])
 def predict_cost(req: PredictRequest, request: Request):
@@ -169,5 +171,7 @@ def predict_cost(req: PredictRequest, request: Request):
 
         return db_response.data[0]
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to save estimation prediction")

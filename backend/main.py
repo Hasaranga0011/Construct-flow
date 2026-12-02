@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, APIRouter, Depends, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -8,22 +9,11 @@ from core.database import get_service_client
 from core.security import get_current_user, get_authenticated_identity
 from api.routes import projects, materials, labour, clients, estimations, notifications, ai, documents, purchase_orders, media, reports, messages, site_reports, admin, auth
 from apscheduler.schedulers.background import BackgroundScheduler
-from supabase import create_client
 import logging
-
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    description="Backend API for ConstructFlow",
-    version="1.0.0"
-)
-app.add_middleware(GZipMiddleware, minimum_size=1000)
-from core.http_limits import RequestLimits
-app.add_middleware(RequestLimits)
+from datetime import datetime, timezone
 
 # Setup Background Scheduler
 scheduler = BackgroundScheduler()
-
-from datetime import datetime, timezone
 
 def _log_job_run(client, job_name: str, func):
     # Insert started record
@@ -54,28 +44,37 @@ def _log_job_run(client, job_name: str, func):
             }).eq("id", job_id).execute()
 
 def check_overdue_pos():
-    client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+    client = get_service_client()
     _log_job_run(client, "check_overdue_pos", purchase_orders.check_late_orders)
 
 def check_low_stock():
-    client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+    client = get_service_client()
     _log_job_run(client, "check_low_stock", materials.check_stock)
 
-@app.on_event("startup")
-def start_scheduler():
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
     # Enable in one designated process only; credentials stay on the server.
-    if not settings.ENABLE_SCHEDULER:
-        return
-    if not settings.SUPABASE_SERVICE_ROLE_KEY:
-        raise RuntimeError("ENABLE_SCHEDULER requires SUPABASE_SERVICE_ROLE_KEY")
-    scheduler.add_job(check_overdue_pos, 'interval', hours=1)
-    scheduler.add_job(check_low_stock, 'cron', hour=0, minute=0)
-    scheduler.start()
+    if settings.ENABLE_SCHEDULER:
+        if not settings.SUPABASE_SERVICE_ROLE_KEY:
+            raise RuntimeError("ENABLE_SCHEDULER requires SUPABASE_SERVICE_ROLE_KEY")
+        scheduler.add_job(check_overdue_pos, 'interval', hours=1)
+        scheduler.add_job(check_low_stock, 'cron', hour=0, minute=0)
+        scheduler.start()
+    try:
+        yield
+    finally:
+        if scheduler.running:
+            scheduler.shutdown()
 
-@app.on_event("shutdown")
-def stop_scheduler():
-    if scheduler.running:
-        scheduler.shutdown()
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    description="Backend API for ConstructFlow",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+from core.http_limits import RequestLimits
+app.add_middleware(RequestLimits)
 
 # Request Size Limit Middleware
 MAX_REQUEST_SIZE_BYTES = 15 * 1024 * 1024  # 15 MB overall limit
@@ -103,13 +102,15 @@ ENVIRONMENT = settings.ENVIRONMENT
 
 if ENVIRONMENT == "development":
     allowed_origins = ["*"]
+    allow_cors_credentials = False
 else:
     allowed_origins = [origin.strip() for origin in settings.CORS_ORIGINS.split(",") if origin.strip()]
+    allow_cors_credentials = True
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_credentials=True,
+    allow_credentials=allow_cors_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -204,15 +205,18 @@ def update_google_role(payload: GoogleRoleUpdate, current_user: dict = Depends(g
     allowed_roles = ['pm', 'site_manager', 'worker', 'client', 'supplier']
     if payload.role not in allowed_roles:
         raise HTTPException(status_code=422, detail="Invalid role")
-        
-    client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-    
+    if not settings.SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(status_code=503, detail="Role service is not configured")
+
+    client = get_service_client()
+
     # Only assign a role to brand-new accounts that have none yet. Existing
     # accounts (including workers) must never be re-roled by signing in through
     # another portal — the portal gate rejects them instead.
-    res = client.table('profiles').select('role').eq('id', current_user['id']).single().execute()
-    if res.data and res.data.get('role') in [None, '', 'pending']:
+    res = client.table('profiles').select('role').eq('id', current_user['id']).limit(1).execute()
+    row = res.data[0] if res.data else None
+    if row and row.get('role') in [None, '', 'pending']:
         client.table('profiles').update({'role': payload.role, 'is_approved': False}).eq('id', current_user['id']).execute()
         client.auth.admin.update_user_by_id(current_user['id'], {"user_metadata": {'role': payload.role}})
-        
+
     return {"success": True}

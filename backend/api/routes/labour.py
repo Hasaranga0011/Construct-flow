@@ -640,6 +640,10 @@ def generate_salary(payload: SalaryGenerateRequest, current_user: dict = Depends
             # Notify each worker in-app and by email about their new salary slip.
             try:
                 notifications_to_insert = []
+                email_jobs = []
+                from html import escape
+                from core.config import settings
+                p_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:8082').rstrip('/')}/worker/payroll"
                 for uid in user_ids:
                     notifications_to_insert.append({
                         "user_id": current_user["id"],
@@ -654,24 +658,27 @@ def generate_salary(payload: SalaryGenerateRequest, current_user: dict = Depends
                     })
                     profile = profile_by_user.get(uid)
                     if not is_test_project and profile and profile.get("email") and not profile['email'].lower().endswith('@accounts.example.com') and (profile.get("notification_preferences") or {}).get("email", True):
-                        try:
-                            from services.email_service import send_email
-                            from html import escape
-                            from core.config import settings
-                            name = escape(profile.get("full_name") or "there")
-                            p_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:8082').rstrip('/')}/worker/payroll"
-                            html_body = (
-                                f"<p>Hi {name},</p>"
-                                f"<p>Your salary slip for <b>{payload.start_date} to {payload.end_date}</b> has been generated.</p>"
-                                f'<p><a href="{p_url}">View your payslip on ConstructFlow</a></p>'
-                            )
-                            send_email(profile["email"], "Your ConstructFlow Salary Slip is Ready", html_body)
-                        except Exception:
-                            import logging
-                            logging.exception("Failed payroll email for worker %s", uid)
+                        name = escape(profile.get("full_name") or "there")
+                        html_body = (
+                            f"<p>Hi {name},</p>"
+                            f"<p>Your salary slip for <b>{payload.start_date} to {payload.end_date}</b> has been generated.</p>"
+                            f'<p><a href="{p_url}">View your payslip on ConstructFlow</a></p>'
+                        )
+                        email_jobs.append((uid, profile["email"], html_body))
                 notifications_to_insert = [n for n in notifications_to_insert if (profile_by_user.get(n["target_user_id"], {}).get("notification_preferences") or {}).get("in_app", True)]
                 if notifications_to_insert:
                     create_notifications(notifications_to_insert, workflow=True)
+                if email_jobs:
+                    import threading
+                    def _send_payroll_emails(jobs):
+                        import logging
+                        from services.email_service import send_email
+                        for worker_uid, recipient, body in jobs:
+                            try:
+                                send_email(recipient, "Your ConstructFlow Salary Slip is Ready", body)
+                            except Exception:
+                                logging.exception("Failed payroll email for worker %s", worker_uid)
+                    threading.Thread(target=_send_payroll_emails, args=(email_jobs,), daemon=True).start()
             except Exception:
                 import logging
                 logging.exception("Payroll notification step failed (slips were still inserted)")
@@ -746,9 +753,9 @@ def worker_site(current_user: dict = Depends(get_current_user)):
     worker_sites = client.table("workers").select("site_id").eq("user_id", uid).execute().data or []
     assigned_site_id = next((w["site_id"] for w in worker_sites if w.get("site_id")), None)
     if assigned_site_id:
-        sites = [s for s in sites if s["id"] == assigned_site_id]
-        if not sites:
-            return None
+        matching_sites = [s for s in sites if s["id"] == assigned_site_id]
+        if matching_sites:
+            sites = matching_sites
     site = sites[0]
     manager = None
     if site.get("site_manager_id"):

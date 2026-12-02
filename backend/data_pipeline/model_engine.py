@@ -30,9 +30,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import joblib
 import numpy as np
+
+_COST_MODEL_CACHE: Dict[str, Tuple[int, Any]] = {}
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error
 from sklearn.model_selection import KFold
 from sklearn.pipeline import Pipeline
@@ -195,18 +197,34 @@ def compute_hybrid_bottom_up(
     }
 
 
-def _build_pipeline() -> Pipeline:
-    """Creates a fresh Pipeline for RandomForestRegressor with ColumnTransformer."""
+def _build_pipeline(regressor=None) -> Pipeline:
+    """Creates a fresh Pipeline with ColumnTransformer and the given tree regressor."""
     preprocessor = ColumnTransformer(
         transformers=[
             ("num", "passthrough", NUMERIC_FEATURES),
             ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), CATEGORICAL_FEATURES),
         ]
     )
+    if regressor is None:
+        regressor = RandomForestRegressor(n_estimators=150, max_depth=12, min_samples_leaf=1, random_state=42, n_jobs=1)
     return Pipeline([
         ("preprocessor", preprocessor),
-        ("regressor", RandomForestRegressor(n_estimators=100, max_depth=12, min_samples_leaf=2, random_state=42, n_jobs=1)),
+        ("regressor", regressor),
     ])
+
+
+def _candidate_cost_factories():
+    return {
+        "RandomForestRegressor": lambda: _build_pipeline(
+            RandomForestRegressor(n_estimators=150, max_depth=12, min_samples_leaf=1, random_state=42, n_jobs=1)
+        ),
+        "ExtraTreesRegressor": lambda: _build_pipeline(
+            ExtraTreesRegressor(n_estimators=200, max_depth=14, min_samples_leaf=1, random_state=42, n_jobs=1)
+        ),
+        "GradientBoostingRegressor": lambda: _build_pipeline(
+            GradientBoostingRegressor(n_estimators=150, learning_rate=0.05, max_depth=4, random_state=42)
+        ),
+    }
 
 
 def _generate_parametric_bootstrap(n_samples: int = 300) -> List[Dict[str, Any]]:
@@ -350,11 +368,12 @@ def _evaluation_baseline(row):
     )["bottom_up_total_lkr"]
 
 
-def evaluate_model_held_out(real_df: pd.DataFrame) -> Dict[str, Any]:
+def evaluate_model_held_out(real_df: pd.DataFrame, model_factory=None) -> Dict[str, Any]:
     """
     STRICT EVALUATION ON HELD-OUT REAL PROJECTS ONLY.
     (Leave-one-out or k-fold by project, NEVER on rows used for fitting)
     """
+    factory = model_factory or _build_pipeline
     real_df = real_df.copy()
     if real_df.empty:
         real_df = pd.DataFrame(columns=ALL_FEATURES + ["actual_total_lkr", "log_cost_per_sqft"])
@@ -388,7 +407,7 @@ def evaluate_model_held_out(real_df: pd.DataFrame) -> Dict[str, Any]:
                 train_fold_real = real_df.drop(index=real_df.index[i])
                 train_fold_df = train_fold_real.copy()
 
-                fold_model = _build_pipeline()
+                fold_model = factory()
                 if "log_cost_per_sqft" not in train_fold_df.columns:
                     train_fold_df["log_cost_per_sqft"] = np.log(train_fold_df["actual_total_lkr"] / train_fold_df["floor_area_sqft"])
                 fold_model.fit(train_fold_df[ALL_FEATURES], train_fold_df["log_cost_per_sqft"])
@@ -420,7 +439,7 @@ def evaluate_model_held_out(real_df: pd.DataFrame) -> Dict[str, Any]:
                 train_fold_real = real_df.iloc[train_idx]
                 test_fold_real = real_df.iloc[test_idx]
 
-                fold_model = _build_pipeline()
+                fold_model = factory()
                 if "log_cost_per_sqft" not in train_fold_real.columns:
                     train_fold_real = train_fold_real.copy()
                     train_fold_real["log_cost_per_sqft"] = np.log(train_fold_real["actual_total_lkr"] / train_fold_real["floor_area_sqft"])
@@ -533,7 +552,18 @@ def train_and_evaluate_cost_model(force: bool = False) -> Dict[str, Any]:
     real_count = len(real_df)
     if real_count < 2:
         raise ModelNotReady("At least two independently verified projects with actual final costs and complete features are required; no synthetic rows will be substituted")
-    eval_res = evaluate_model_held_out(real_df)
+
+    # Benchmark multiple tree ensembles via strict held-out CV and select the lowest-MAPE winner.
+    candidates = _candidate_cost_factories()
+    candidate_results: Dict[str, Dict[str, Any]] = {}
+    for name, factory in candidates.items():
+        candidate_results[name] = evaluate_model_held_out(real_df, model_factory=factory)
+
+    best_name = min(
+        candidate_results.keys(),
+        key=lambda k: candidate_results[k]["mape"] if candidate_results[k]["mape"] is not None else float("inf"),
+    )
+    eval_res = candidate_results[best_name]
 
     real_mape = eval_res["mape"]
     real_mae = eval_res["mae"]
@@ -552,14 +582,15 @@ def train_and_evaluate_cost_model(force: bool = False) -> Dict[str, Any]:
     if real_mape is None or baseline_mape is None or real_mape > baseline_mape:
         raise ModelNotReady('Verified cost model did not beat the baseline on held-out projects; previous artifact is preserved')
 
-    production_model = _build_pipeline()
+    production_model = candidates[best_name]()
     production_model.fit(production_df[ALL_FEATURES], production_df["log_cost_per_sqft"])
 
     # Extract normalized 100% feature importances
     feature_importances = extract_normalized_feature_importances(production_model)
 
     meta = {
-        "model_type": "Log-Scale Cost-Per-SqFt RandomForestRegressor",
+        "model_type": f"Log-Scale Cost-Per-SqFt {best_name}",
+        "candidate_mapes": {name: res.get("mape") for name, res in candidate_results.items()},
         "trained_at": now_iso,
         "real_projects_count": real_count,
         "total_training_samples": len(production_df),
@@ -656,7 +687,13 @@ def predict_cost_hybrid(
 
     if COST_MODEL_PKL.exists():
         try:
-            model = joblib.load(COST_MODEL_PKL)
+            mtime = COST_MODEL_PKL.stat().st_mtime_ns
+            cached = _COST_MODEL_CACHE.get(str(COST_MODEL_PKL))
+            if cached and cached[0] == mtime:
+                model = cached[1]
+            else:
+                model = joblib.load(COST_MODEL_PKL)
+                _COST_MODEL_CACHE[str(COST_MODEL_PKL)] = (mtime, model)
             input_df = pd.DataFrame([{
                 "district": canonical_district,
                 "project_type": canonical_type,

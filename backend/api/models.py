@@ -127,20 +127,23 @@ class ProjectResponse(ProjectBase):
 # --- Materials ---
 
 class MaterialBase(BaseModel):
-    project_id: str
-    name: str
-    quantity: str
-    stock_level: int = Field(ge=0, le=100)
-    status: str
+    project_id: Optional[str] = None
+    name: str = Field(min_length=1, max_length=200)
+    unit: str = Field(default="Units", min_length=1, max_length=50)
+    category: Optional[str] = Field(default="General", max_length=80)
+    current_stock: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    minimum_threshold: float = Field(default=10.0, ge=0, allow_inf_nan=False)
+    unit_price: Optional[float] = Field(default=0.0, ge=0, allow_inf_nan=False)
 
 class MaterialCreate(MaterialBase):
     pass
 
 class MaterialResponse(MaterialBase):
     id: str
-    last_updated: datetime
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
-    model_config = {"from_attributes": True}
+    model_config = {"from_attributes": True, "extra": "allow"}
 
 # --- Labour ---
 

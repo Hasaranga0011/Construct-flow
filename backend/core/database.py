@@ -15,7 +15,7 @@ def _http_client() -> httpx.Client:
 supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY,
                                 options=ClientOptions(httpx_client=_http_client()))
 _service_client: Client | None = None
-_TOKEN_CLIENT_CACHE: dict[str, tuple[Client, float]] = {}
+_TOKEN_CLIENT_CACHE: dict[str, tuple[Client, httpx.Client, float]] = {}
 _TOKEN_CLIENT_TTL = 600  # 10 minutes
 _TOKEN_CLIENT_MAX = 256
 
@@ -23,9 +23,10 @@ _TOKEN_CLIENT_MAX = 256
 def client_for_token(token: str) -> Client:
     now = time.time()
     cached = _TOKEN_CLIENT_CACHE.get(token)
-    if cached and (now - cached[1]) < _TOKEN_CLIENT_TTL:
+    if cached and (now - cached[2]) < _TOKEN_CLIENT_TTL:
         return cached[0]
 
+    http_client = _http_client()
     client = create_client(
         settings.SUPABASE_URL,
         settings.SUPABASE_KEY,
@@ -33,12 +34,18 @@ def client_for_token(token: str) -> Client:
             headers={"Authorization": f"Bearer {token}"},
             persist_session=False,
             auto_refresh_token=False,
-            httpx_client=_http_client(),
+            httpx_client=http_client,
         ),
     )
     if len(_TOKEN_CLIENT_CACHE) >= _TOKEN_CLIENT_MAX:
+        old_entries = list(_TOKEN_CLIENT_CACHE.values())
         _TOKEN_CLIENT_CACHE.clear()
-    _TOKEN_CLIENT_CACHE[token] = (client, now)
+        for _, old_http, _ in old_entries:
+            try:
+                old_http.close()
+            except Exception:
+                pass
+    _TOKEN_CLIENT_CACHE[token] = (client, http_client, now)
     return client
 
 def get_auth_client(request: Request) -> Client:

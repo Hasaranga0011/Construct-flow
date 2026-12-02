@@ -352,10 +352,20 @@ def approve_po(po_id: str, data: PurchaseOrderApprove, current_user: dict = Depe
             project = supabase.table("projects").select("is_test").eq("id", order["project_id"]).execute().data or []
             if project and project[0].get("is_test"):
                 raise ValueError("Test supplier prices are excluded from market evidence")
+            material_name = order.get("item_name") or order.get("material")
+            if not material_name and order.get("material_id"):
+                mat_rows = supabase.table("materials").select("name").eq("id", order["material_id"]).limit(1).execute().data or []
+                if mat_rows:
+                    material_name = mat_rows[0].get("name")
+            supplier_name = current_user.get("full_name")
+            if not supplier_name and current_user.get("id"):
+                prof_rows = supabase.table("profiles").select("full_name").eq("id", current_user["id"]).limit(1).execute().data or []
+                if prof_rows:
+                    supplier_name = prof_rows[0].get("full_name")
             record_material_price(
-                material=order.get("item_name") or order.get("material") or "Material",
+                material=material_name or "Material",
                 unit_price=float(final_price or 0),
-                supplier_name=current_user.get("full_name") or "Supplier",
+                supplier_name=supplier_name or "Supplier",
                 district=None,
                 order_date=datetime.date.today().isoformat(),
                 purchase_order_id=po_id,
@@ -641,6 +651,15 @@ def check_late_orders(supabase):
             .execute()
         orders = res.data or []
 
+        project_ids = list({o.get("project_id") for o in orders if o.get("project_id")})
+        pm_by_project: dict[str, str] = {}
+        if project_ids:
+            try:
+                proj_rows = supabase.table("projects").select("id, pm_id").in_("id", project_ids).execute().data or []
+                pm_by_project = {str(p["id"]): str(p["pm_id"]) for p in proj_rows if p.get("pm_id")}
+            except Exception:
+                pm_by_project = {}
+
         notifications = []
         for order in orders:
             base = f"late-po:{order.get('id')}:{today}"
@@ -651,12 +670,20 @@ def check_late_orders(supabase):
                     "target_user_id": order.get("supplier_id"), "title": "LATE MATERIAL ALERT",
                     "message": message, "type": "delay_risk", "event_key": f"{base}:supplier",
                 })
-            for role in ("super_admin", "pm"):
-                notifications.append({
-                    "user_id": None, "project_id": order.get("project_id"), "target_role": role,
-                    "title": "LATE MATERIAL ALERT", "message": message, "type": "delay_risk",
-                    "event_key": f"{base}:{role}",
-                })
+            notifications.append({
+                "user_id": None, "project_id": order.get("project_id"), "target_role": "super_admin",
+                "title": "LATE MATERIAL ALERT", "message": message, "type": "delay_risk",
+                "event_key": f"{base}:super_admin",
+            })
+            pm_target = pm_by_project.get(str(order.get("project_id") or ""))
+            pm_notice = {
+                "user_id": None, "project_id": order.get("project_id"), "target_role": "pm",
+                "title": "LATE MATERIAL ALERT", "message": message, "type": "delay_risk",
+                "event_key": f"{base}:pm",
+            }
+            if pm_target:
+                pm_notice["target_user_id"] = pm_target
+            notifications.append(pm_notice)
 
         if notifications:
             keys = [n["event_key"] for n in notifications]

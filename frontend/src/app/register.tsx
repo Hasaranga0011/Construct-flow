@@ -157,11 +157,14 @@ export default function UnifiedRegisterScreen() {
     const portalType = selectedRoleMeta.portal;
     let backendErrorMessage: string | null = null;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
     try {
       // 1. Attempt registration through backend API
       const res = await fetch(`${getApiUrl()}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           email: useUsername ? undefined : trimmedEmail,
           username: useUsername ? trimmedEmail : undefined,
@@ -180,10 +183,21 @@ export default function UnifiedRegisterScreen() {
         return;
       } else {
         const errJson = await res.json().catch(() => ({}));
-        backendErrorMessage = errJson.detail || `Registration failed (${res.status})`;
+        const rawDetail = errJson?.detail;
+        if (typeof rawDetail === 'string' && rawDetail.trim()) {
+          backendErrorMessage = rawDetail;
+        } else if (Array.isArray(rawDetail) && rawDetail.length > 0) {
+          backendErrorMessage = rawDetail
+            .map((item: any) => (typeof item?.msg === 'string' ? item.msg : String(item)))
+            .join('. ');
+        } else {
+          backendErrorMessage = `Registration failed (${res.status})`;
+        }
       }
     } catch {
       console.warn('Registration service could not be reached.');
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (backendErrorMessage) {
@@ -232,13 +246,17 @@ export default function UnifiedRegisterScreen() {
             }
           }
         } else if (res.type === 'cancel') {
+          await AsyncStorage.removeItem('pending_google_role').catch(() => {});
           setErrorMsg('Google Sign-In was cancelled.');
         } else {
+          await AsyncStorage.removeItem('pending_google_role').catch(() => {});
           setErrorMsg('Google Sign-In failed.');
         }
       }
     } catch (error: any) {
-      setErrorMsg(error.message);
+      const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+      await AsyncStorage.removeItem('pending_google_role').catch(() => {});
+      setErrorMsg(error?.message || 'Google Sign-In failed.');
     } finally {
       setLoading(false);
     }

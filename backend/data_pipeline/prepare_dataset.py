@@ -7,7 +7,14 @@ Legacy random noise CSVs have been moved to data/legacy_synthetic/ and are NOT u
 """
 
 import os
+import sys
+from pathlib import Path
 import pandas as pd
+
+_BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
 from services.historical_data_service import get_all_real_projects, get_real_projects_count
 
 def prepare_data():

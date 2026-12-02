@@ -101,7 +101,7 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
   // Handle GET requests with cache
   const cached = apiCache.get(key);
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-    if (cached.data) {
+    if (!cached.promise && cached.data !== undefined) {
       return cached.data; // Return instantly, no buffering
     }
     if (cached.promise) {
@@ -111,7 +111,10 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
 
   // No valid cache, fetch fresh
   const promise = executeFetch(endpoint, options, false, session.user.id).then(data => {
-    if (generation === cacheGeneration) apiCache.set(key, { data, timestamp: Date.now() });
+    if (generation === cacheGeneration) {
+      if (apiCache.size >= 100) apiCache.clear();
+      apiCache.set(key, { data, timestamp: Date.now() });
+    }
     return data;
   }).catch(err => {
     apiCache.delete(key);
@@ -186,7 +189,7 @@ export const api = {
       quality_tier: string;
     }) => fetchWithAuth('/ai/predict-cost', { method: 'POST', body: JSON.stringify(data) }),
     /** Dashboard insights: feature importance, delay risk, project health. */
-    insights: (pmId?: string) => fetchWithAuth(`/ai/insights${pmId ? `?pm_id=${pmId}` : ''}`),
+    insights: (pmId?: string) => fetchWithAuth(`/ai/insights${pmId ? `?pm_id=${encodeURIComponent(pmId)}` : ''}`),
     /** Model provenance: training date, dataset size, metrics. */
     modelInfo: () => fetchWithAuth('/ai/model-info'),
   },
@@ -293,19 +296,8 @@ export const api = {
   // Media / documents
   // ----------------------------------------------------------------
   media: {
-    upload: (formData: FormData) => {
-      // Note: do NOT set Content-Type here; browser sets it with boundary for multipart
-      return supabase.auth.getSession().then(({ data: { session } }) => {
-        const token = session?.access_token;
-        return fetch(`${getApiUrl()}/media/upload`, {
-          method: 'POST',
-          headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-          body: formData,
-        }).then(r => {
-          if (!r.ok) return r.json().then(e => { throw new Error(e.detail || 'Upload failed'); });
-          return r.json();
-        });
-      });
+    upload: async (formData: FormData) => {
+      return api.postFormData('/media/upload', formData);
     },
   },
 
@@ -316,21 +308,44 @@ export const api = {
   put: (path: string, data: any) => fetchWithAuth(path, { method: 'PUT', body: JSON.stringify(data) }),
   delete: (path: string) => fetchWithAuth(path, { method: 'DELETE' }),
   post: (path: string, data: any) => fetchWithAuth(path, { method: 'POST', body: JSON.stringify(data) }),
-  postFormData: (path: string, formData: FormData) => {
-    return supabase.auth.getSession().then(({ data: { session } }) => {
-      const token = session?.access_token;
-      return fetch(`${getApiUrl()}${path}`, {
-        method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-        body: formData,
-      }).then(async r => {
-        if (!r.ok) {
-          const e = await r.json().catch(() => ({}));
-          throw new Error(e.detail || e.message || 'Upload failed');
-        }
-        return r.json();
-      });
-    });
+  postFormData: async (path: string, formData: FormData) => {
+    clearApiCache();
+    let { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error('Please sign in again.');
+    const sendUpload = async (accessToken: string) => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 35000);
+      try {
+        return await fetch(`${getApiUrl()}${path}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: formData,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+    try {
+      let response = await sendUpload(session.access_token);
+      if (response.status === 401) {
+        const refreshed = await supabase.auth.refreshSession();
+        const nextToken = refreshed.data.session?.access_token;
+        if (nextToken) response = await sendUpload(nextToken);
+      }
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        const detail = typeof errBody?.detail === 'string'
+          ? errBody.detail
+          : Array.isArray(errBody?.detail)
+            ? errBody.detail.map((d: any) => d?.msg || String(d)).join('. ')
+            : errBody?.message || `Upload failed (${response.status})`;
+        throw new Error(detail);
+      }
+      return await response.json();
+    } finally {
+      clearApiCache();
+    }
   },
 };
 

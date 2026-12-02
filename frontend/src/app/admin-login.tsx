@@ -62,20 +62,15 @@ export default function LoginScreen() {
     else await clearRememberedEmail();
     setPassword('');
 
-    // Determine role and redirect to the matching dashboard
+    // Determine authoritative role from profiles table (never trust user-writable metadata)
     try {
       const signedInUser = data.user;
-      let role = signedInUser?.user_metadata?.role as string | undefined;
-
-      if (!role) {
-        // Fallback: query profiles table
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', signedInUser?.id)
-          .single();
-        role = profile?.role ?? undefined;
-      }
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', signedInUser?.id)
+        .single();
+      const role = profile?.role ?? undefined;
 
       const destination = getDashboardForRole(role);
       router.replace((destination ?? '/') as any);
@@ -89,9 +84,10 @@ export default function LoginScreen() {
       setLoading(true);
       setErrorMsg('');
 
-      // Save selected role to local storage so it survives the OAuth redirect
+      // Ensure no stale pending_google_role is sent (admin accounts are never self-provisioned)
       const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
-      await AsyncStorage.setItem('pending_google_role', 'admin');
+      await AsyncStorage.removeItem('pending_google_role').catch(() => {});
+      await AsyncStorage.setItem('login_portal', 'team');
 
       const redirectTo = Linking.createURL('auth/callback');
       const { data, error } = await supabase.auth.signInWithOAuth({

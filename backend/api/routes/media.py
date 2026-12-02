@@ -79,16 +79,20 @@ async def upload_site_photo(
         if size > MAX_FILE_SIZE_BYTES:
             raise HTTPException(status_code=413, detail="Image exceeds the 10 MB limit")
         chunks.append(chunk)
-    try:
+    def _reencode_image(raw_bytes: bytes) -> bytes:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(b"".join(chunks))) as image:
+            with Image.open(io.BytesIO(raw_bytes)) as image:
                 if image.width * image.height > 25000000:
                     raise ValueError("Image dimensions exceed the limit")
                 image.load()
                 output = io.BytesIO()
                 image.convert("RGB").save(output, format="JPEG", quality=90)
-                file_bytes = output.getvalue()
+                return output.getvalue()
+
+    from starlette.concurrency import run_in_threadpool
+    try:
+        file_bytes = await run_in_threadpool(_reencode_image, b"".join(chunks))
     except Exception as exc:
         raise HTTPException(status_code=422, detail="Invalid or excessively large image") from exc
     if len(file_bytes) > MAX_FILE_SIZE_BYTES:
@@ -102,12 +106,15 @@ async def upload_site_photo(
     supabase = _get_storage_client()
     if supabase:
         try:
-            supabase.storage.from_(STORAGE_BUCKET).upload(
-                path=storage_path,
-                file=file_bytes,
-                file_options={"content-type": content_type, "upsert": "true"}
-            )
-            public_url = supabase.storage.from_(STORAGE_BUCKET).get_public_url(storage_path)
+            def _upload_to_supabase():
+                supabase.storage.from_(STORAGE_BUCKET).upload(
+                    path=storage_path,
+                    file=file_bytes,
+                    file_options={"content-type": content_type, "upsert": "true"}
+                )
+                return supabase.storage.from_(STORAGE_BUCKET).get_public_url(storage_path)
+
+            public_url = await run_in_threadpool(_upload_to_supabase)
 
             return {
                 "url": public_url,
@@ -143,7 +150,9 @@ async def upload_site_photo(
 
 @router.get("/health")
 def media_health(current_user: dict = Depends(get_current_user)):
-    """Check storage provider configuration status."""
+    """Check storage provider configuration status (Admin only)."""
+    if current_user.get("role") not in ("admin", "super_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
     supabase = _get_storage_client()
     supabase_ok = False
     if supabase:

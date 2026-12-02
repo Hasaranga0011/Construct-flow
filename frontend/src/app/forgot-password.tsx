@@ -2,6 +2,7 @@ import AuthPageLayout from '../components/auth/AuthPageLayout';
 import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Image, Platform } from 'react-native';
 import { Link, useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { getApiUrl } from '../lib/apiUrl';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -24,7 +25,7 @@ export default function ForgotPasswordScreen() {
 
     const redirectTo = Platform.OS === 'web' && typeof window !== 'undefined' && window.location
       ? `${window.location.origin}/reset-password`
-      : undefined;
+      : Linking.createURL('reset-password');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 35000);
 

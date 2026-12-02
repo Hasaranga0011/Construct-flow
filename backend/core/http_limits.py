@@ -20,7 +20,14 @@ class RequestLimits:
                           "/api/projects/reverse-geocode", "/api/projects/parse-boq", "/api/ai/compare-boq"}
         if public:
             now = time.monotonic()
-            key = (scope.get("client", ("unknown",))[0], path)
+            forwarded_for = None
+            for header_name, header_val in scope.get("headers") or ():
+                if header_name.lower() == b"x-forwarded-for":
+                    forwarded_for = header_val.decode("latin1").split(",")[0].strip()
+                    break
+            client_info = scope.get("client")
+            client_ip = forwarded_for or (client_info[0] if client_info else "unknown")
+            key = (client_ip, path)
             if len(self.requests) >= 10000:
                 self.requests = defaultdict(deque, {k: v for k, v in self.requests.items() if v and v[-1] > now - 60})
             queue = self.requests[key]

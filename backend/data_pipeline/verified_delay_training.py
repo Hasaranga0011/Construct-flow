@@ -9,7 +9,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import ExtraTreesClassifier, GradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import balanced_accuracy_score, roc_auc_score, brier_score_loss
 from sklearn.model_selection import StratifiedGroupKFold
 from core.verified_ml import ModelNotReady, model_directory
@@ -76,29 +76,44 @@ def train_verified_delay(frame, directory=None):
     if len(counts)!=2 or counts.min()<2:
         raise ModelNotReady('Delay training requires independently verified delayed and on-time projects, at least two of each for grouped evaluation')
     splitter=StratifiedGroupKFold(n_splits=min(5,int(counts.min())),shuffle=True,random_state=42)
-    predicted=np.full(len(frame),np.nan)
-    for train,test in splitter.split(frame[FEATURES],frame.delayed,groups=frame.project_id):
-        model=RandomForestClassifier(n_estimators=100,max_depth=8,min_samples_leaf=2,class_weight='balanced',random_state=42,n_jobs=1)
-        training = frame.iloc[train]
-        weights = 1 / training.groupby('project_id')['project_id'].transform('size')
-        model.fit(training[FEATURES],training.delayed,sample_weight=weights.to_numpy())
-        if set(model.classes_)!={0,1}:raise ModelNotReady('Grouped folds need both outcome classes; provide more real projects')
-        predicted[test]=model.predict_proba(frame.iloc[test][FEATURES])[:,list(model.classes_).index(1)]
-    # Score once per held-out project so projects with many snapshots do not dominate.
-    evaluated=pd.DataFrame({'project_id':frame.project_id.to_numpy(),'actual':frame.delayed.to_numpy(),'predicted':predicted}).groupby('project_id').agg(actual=('actual','first'),predicted=('predicted','mean'))
-    auc=float(roc_auc_score(evaluated.actual,evaluated.predicted))
-    balanced=float(balanced_accuracy_score(evaluated.actual,evaluated.predicted>=.5))
+    candidates={
+        'RandomForestClassifier': lambda: RandomForestClassifier(n_estimators=150,max_depth=8,min_samples_leaf=2,class_weight='balanced',random_state=42,n_jobs=1),
+        'ExtraTreesClassifier': lambda: ExtraTreesClassifier(n_estimators=200,max_depth=10,min_samples_leaf=2,class_weight='balanced',random_state=42,n_jobs=1),
+        'GradientBoostingClassifier': lambda: GradientBoostingClassifier(n_estimators=120,learning_rate=0.05,max_depth=3,random_state=42),
+    }
+    best=None
+    candidate_metrics={}
+    for cand_name, factory in candidates.items():
+        predicted=np.full(len(frame),np.nan)
+        for train,test in splitter.split(frame[FEATURES],frame.delayed,groups=frame.project_id):
+            model=factory()
+            training = frame.iloc[train]
+            weights = 1 / training.groupby('project_id')['project_id'].transform('size')
+            model.fit(training[FEATURES],training.delayed,sample_weight=weights.to_numpy())
+            if set(model.classes_)!={0,1}:raise ModelNotReady('Grouped folds need both outcome classes; provide more real projects')
+            predicted[test]=model.predict_proba(frame.iloc[test][FEATURES])[:,list(model.classes_).index(1)]
+        # Score once per held-out project so projects with many snapshots do not dominate.
+        evaluated=pd.DataFrame({'project_id':frame.project_id.to_numpy(),'actual':frame.delayed.to_numpy(),'predicted':predicted}).groupby('project_id').agg(actual=('actual','first'),predicted=('predicted','mean'))
+        auc=float(roc_auc_score(evaluated.actual,evaluated.predicted))
+        balanced=float(balanced_accuracy_score(evaluated.actual,evaluated.predicted>=.5))
+        brier=float(brier_score_loss(evaluated.actual,evaluated.predicted))
+        candidate_metrics[cand_name]={'roc_auc':round(auc,4),'balanced_accuracy':round(balanced,4),'brier_score':round(brier,4)}
+        score_key=(auc, balanced, -brier)
+        if best is None or score_key > best[0]:
+            best=(score_key, cand_name, factory, auc, balanced, brier)
+    _, best_name, best_factory, auc, balanced, brier = best
     if auc<=.5 or balanced<=.5:
         raise ModelNotReady('Real delay model did not beat the no-skill baseline on held-out projects; previous artifact is preserved')
-    model=RandomForestClassifier(n_estimators=100,max_depth=8,min_samples_leaf=2,class_weight='balanced',random_state=42,n_jobs=1)
+    model=best_factory()
     weights = 1 / frame.groupby('project_id')['project_id'].transform('size')
     model.fit(frame[FEATURES],frame.delayed,sample_weight=weights.to_numpy())
-    meta={'model_type':'RandomForestClassifier','trained_at':datetime.now(timezone.utc).isoformat(),
+    meta={'model_type':best_name,'trained_at':datetime.now(timezone.utc).isoformat(),
         'real_projects_count':len(projects),'total_training_samples':len(frame),'features':FEATURES,
         'data_provenance':'verified_real_only','synthetic_rows_included':False,'production_ready':True,
         'evaluation_method':'Stratified grouped cross-validation by project',
         'metrics':{'roc_auc':auc,'balanced_accuracy':balanced,'baseline_balanced_accuracy':.5,
-                   'brier_score':float(brier_score_loss(evaluated.actual,evaluated.predicted))},
+                   'brier_score':brier},
+        'candidate_metrics':candidate_metrics,
         'project_balanced_training':True,
         'feature_importances':[{'key':key,'value':round(float(value)*100,2)} for key,value in zip(FEATURES,model.feature_importances_)],
         'validation_status':'Passed held-out project evaluation; probability calibration is not established'}

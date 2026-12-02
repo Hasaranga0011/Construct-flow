@@ -244,10 +244,16 @@ def import_historical_projects_from_csv(
             except ValueError:
                 est_total = None
 
-        mats = float(row_clean.get("actual_materials_lkr") or 0)
-        labour = float(row_clean.get("actual_labour_lkr") or 0)
-        equip = float(row_clean.get("actual_equipment_lkr") or 0)
-        overhead = float(row_clean.get("actual_overhead_lkr") or 0)
+        def _safe_float(val) -> float:
+            try:
+                return float(val or 0)
+            except (ValueError, TypeError):
+                return 0.0
+
+        mats = _safe_float(row_clean.get("actual_materials_lkr"))
+        labour = _safe_float(row_clean.get("actual_labour_lkr"))
+        equip = _safe_float(row_clean.get("actual_equipment_lkr"))
+        overhead = _safe_float(row_clean.get("actual_overhead_lkr"))
 
         record_id = str(uuid.uuid4())
         record = {

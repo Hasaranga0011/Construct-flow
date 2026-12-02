@@ -36,9 +36,9 @@ APScheduler>=3.10,<4
 requests
 reportlab
 openpyxl>=3.1.5
-cloudinary==1.45.0
 resend
 email-validator
+tzdata
 
 
 # Decode and re-encode uploaded image content before storage.

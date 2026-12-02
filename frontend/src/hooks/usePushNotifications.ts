@@ -50,15 +50,11 @@ export function usePushNotifications(userId: string | null) {
             .eq('id', userId);
         }
       })
-      .catch((error) => console.log('Error registering for push notifications:', error));
+      .catch(() => {});
 
-    notificationListener.current = Notifications.addNotificationReceivedListener(notification => {
-      console.log('Received notification:', notification);
-    });
+    notificationListener.current = Notifications.addNotificationReceivedListener(() => {});
 
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(response => {
-      console.log('User interacted with notification:', response);
-    });
+    responseListener.current = Notifications.addNotificationResponseReceivedListener(() => {});
 
     return () => {
       if (notificationListener.current) {

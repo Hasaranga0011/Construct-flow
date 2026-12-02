@@ -26,13 +26,12 @@ export default function AuthCallback() {
         const hash = new URLSearchParams(parsed?.hash.slice(1));
         if (parsed?.searchParams.has('error') || hash.has('error')) throw new Error('Sign-in was cancelled or the link has expired. Please sign in again.');
         // Web initializes from the callback URL; native login screens own the
-        // browser-session result. Never exchange the same one-use code twice.
+        // browser-session result. Poll briefly on both web and native so async
+        // PKCE code exchange has time to complete without exchanging twice.
         let result = await supabase.auth.getSession();
-        if (Platform.OS !== 'web') {
-          for (let attempt = 0; active && !result.data.session && attempt < 20; attempt++) {
-            await new Promise(resolve => setTimeout(resolve, 250));
-            result = await supabase.auth.getSession();
-          }
+        for (let attempt = 0; active && !result.data.session && attempt < 20; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          result = await supabase.auth.getSession();
         }
         if (result.error || !result.data.session) throw new Error('Unable to finish sign-in. Please return to login and try again.');
         if (active) setChecked(true);

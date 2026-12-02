@@ -9,9 +9,17 @@ const manifestKey = (key: string) => `${key}.secure`;
 async function manifest(key: string): Promise<Manifest | null> {
   const raw = await SecureStore.getItemAsync(manifestKey(key));
   if (!raw) return null;
-  const result = JSON.parse(raw) as Manifest;
-  if (!Number.isInteger(result.chunks) || result.chunks < 1 || result.chunks > 100) throw new Error('Invalid secure session');
-  return result;
+  try {
+    const result = JSON.parse(raw) as Manifest;
+    if (!Number.isInteger(result.chunks) || result.chunks < 1 || result.chunks > 100) {
+      await SecureStore.deleteItemAsync(manifestKey(key)).catch(() => {});
+      return null;
+    }
+    return result;
+  } catch {
+    await SecureStore.deleteItemAsync(manifestKey(key)).catch(() => {});
+    return null;
+  }
 }
 
 async function removeChunks(key: string, previous: Manifest | null) {
@@ -25,7 +33,11 @@ export const sessionStorage = {
     const saved = await manifest(key);
     if (saved) {
       const chunks = await Promise.all(Array.from({ length: saved.chunks }, (_, i) => SecureStore.getItemAsync(chunkKey(key, saved.generation, i))));
-      if (chunks.some(value => value == null)) throw new Error('Secure session is incomplete. Please sign in again.');
+      if (chunks.some(value => value == null)) {
+        await SecureStore.deleteItemAsync(manifestKey(key)).catch(() => {});
+        await removeChunks(key, saved).catch(() => {});
+        return null;
+      }
       return chunks.join('');
     }
     // Migrate an existing session once, then remove its unencrypted copy.

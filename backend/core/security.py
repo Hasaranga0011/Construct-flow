@@ -7,28 +7,19 @@ import httpx
 security = HTTPBearer()
 
 def normalize_role(value):
-    role = str(value or "").strip().lower().replace(" ", "_")
-    return {"admin": "super_admin", "superadmin": "super_admin", "manager": "pm", "project_manager": "pm"}.get(role, role)
+    role = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return {
+        "admin": "super_admin",
+        "superadmin": "super_admin",
+        "manager": "pm",
+        "project_manager": "pm",
+        "sitemanager": "site_manager",
+    }.get(role, role)
 
-
-import time
 
 _NETWORK_ERRORS = (httpx.HTTPError, OSError, TimeoutError)
 AUTH_SERVICE_UNAVAILABLE = "The server could not reach the sign-in service. Check the internet connection and try again."
-
-_TOKEN_CACHE = {}
-_TOKEN_CACHE_TTL = 300  # seconds
-
-
-def _decode_jwt_claims(token: str) -> dict:
-    import base64
-    import json
-    parts = token.split(".")
-    if len(parts) != 3:
-        return {}
-    payload_b64 = parts[1]
-    padding = "=" * (-len(payload_b64) % 4)
-    return json.loads(base64.urlsafe_b64decode(payload_b64 + padding).decode("utf-8"))
+_TOKEN_CACHE: dict = {}
 
 
 def _fetch_auth_user(token: str):

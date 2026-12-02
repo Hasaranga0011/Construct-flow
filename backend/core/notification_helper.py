@@ -72,6 +72,11 @@ def create_notifications(notifications: list, workflow: bool = False):
     try:
         from core.attendance_setup import setup_client
         setup_client().table("notifications").insert(valid_notifs).execute()
+        try:
+            from services.push_service import dispatch_push_for_notifications
+            dispatch_push_for_notifications(valid_notifs)
+        except Exception as push_err:
+            logging.debug("Push dispatch skipped: %s", push_err)
         return len(valid_notifs)
     except Exception as e:
         logging.error(f"Failed to insert notifications: {e}")

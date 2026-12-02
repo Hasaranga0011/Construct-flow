@@ -425,8 +425,9 @@ def get_project_dependencies(project_id: str) -> Dict[str, int]:
 def update_project(project_id: str, project: ProjectUpdate, request: Request, current_user: dict = Depends(get_current_user)):
     user = current_user if isinstance(current_user, dict) else (
         getattr(request, "state", None) and getattr(request.state, "user", None)
-        or {"id": "system-admin", "role": "super_admin"}
     )
+    if not isinstance(user, dict):
+        raise HTTPException(status_code=401, detail="Authentication required")
     user_role = normalize_role(user.get("role"))
     if user_role not in ("super_admin", "pm"):
         raise HTTPException(status_code=403, detail="Admin or Project Manager access required")
@@ -813,19 +814,26 @@ async def apply_boq_to_existing_project(
     if current_user["role"] not in {"super_admin", "pm"}:
         raise HTTPException(status_code=403, detail="Not enough privileges")
     client = authorized_project_client(project_id, current_user, write=True)
+    filename = file.filename or ""
+    if not filename.lower().endswith((".xlsx", ".xls", ".csv")):
+        raise HTTPException(status_code=400, detail="Unsupported file type. Please upload an .xlsx, .xls, or .csv file.")
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="BOQ file exceeds the 5 MB limit.")
 
     from core.boq_parser import parse_boq_file
     from core.project_boq import normalize_boq
+    from starlette.concurrency import run_in_threadpool
     try:
-        boq_data = normalize_boq(parse_boq_file(content, file.filename or "boq.xlsx"))
+        parsed = await run_in_threadpool(parse_boq_file, content, file.filename or "boq.xlsx")
+        boq_data = normalize_boq(parsed)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
     from api.routes.workflow import transition
-    return transition(client, "apply_project_boq", {"p_project_id": project_id, "p_boq": boq_data})
+    return await run_in_threadpool(transition, client, "apply_project_boq", {"p_project_id": project_id, "p_boq": boq_data})
 
 
 

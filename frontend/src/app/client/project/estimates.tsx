@@ -40,16 +40,30 @@ export default function ClientProjectEstimatesPage() {
       setLoading(true);
       setError(null);
       try {
-        const [projectResponse, estimationResponse] = await Promise.all([
-          supabase.from('projects').select('id, name, location').eq('client_id', user.id).order('created_at', { ascending: false }),
-          supabase.from('estimations').select('id, project_name, estimated_cost, confidence_score, status, created_at').order('created_at', { ascending: false }).limit(20),
-        ]);
+        const projectResponse = await supabase
+          .from('projects')
+          .select('id, name, location')
+          .eq('client_id', user.id)
+          .order('created_at', { ascending: false });
         if (projectResponse.error) throw projectResponse.error;
+
+        const assignedProjects = (projectResponse.data || []) as Project[];
+        const assignedIds = assignedProjects.map(p => p.id);
+        let estQuery = supabase
+          .from('estimations')
+          .select('id, project_name, estimated_cost, confidence_score, status, created_at')
+          .order('created_at', { ascending: false })
+          .limit(20);
+        if (assignedIds.length > 0) {
+          estQuery = estQuery.or(`created_by.eq.${user.id},project_id.in.(${assignedIds.join(',')})`);
+        } else {
+          estQuery = estQuery.or(`created_by.eq.${user.id}`);
+        }
+        const estimationResponse = await estQuery;
         if (estimationResponse.error) throw estimationResponse.error;
         if (isMounted) {
-          const assignedProjects = (projectResponse.data || []) as Project[];
           setProjects(assignedProjects);
-          if (!projectId && assignedProjects[0]) setProjectId(assignedProjects[0].id);
+          setProjectId(prev => prev || assignedProjects[0]?.id || '');
           setEstimations((estimationResponse.data || []) as Estimation[]);
         }
       } catch (loadError: any) {
@@ -60,7 +74,7 @@ export default function ClientProjectEstimatesPage() {
     };
     loadData();
     return () => { isMounted = false; };
-  }, [user, projectId]);
+  }, [user]);
 
   const generateEstimate = async () => {
     const project = projects.find(item => item.id === projectId);

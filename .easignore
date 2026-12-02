@@ -16,3 +16,5 @@ frontend/scratch
 frontend/reviews
 frontend/.validation-web
 frontend/.validation-db
+frontend/.validation-lint*.json
+frontend/.validation-*

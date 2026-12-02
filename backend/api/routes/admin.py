@@ -473,14 +473,16 @@ def delete_user(
     current_user: dict = Depends(get_current_user),
 ) -> Dict:
     _require_admin(current_user)
+    if str(user_id) == str(current_user.get("id")):
+        raise HTTPException(status_code=400, detail="You cannot delete your own admin account")
     admin_db = _admin_supabase()
 
     try:
         # Delete from Supabase Auth (this cascades to profiles if foreign keys are set up correctly)
         # We use the admin api
-        res = admin_db.auth.admin.delete_user(user_id)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to delete auth user: {e}")
+        admin_db.auth.admin.delete_user(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Failed to delete user")
 
     return {"ok": True, "message": "User deleted successfully"}
 

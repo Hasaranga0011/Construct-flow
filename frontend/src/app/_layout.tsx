@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { View, ActivityIndicator, Text, Pressable, KeyboardAvoidingView, Platform, LogBox } from 'react-native';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { ToastProvider } from '../components/common/ToastProvider';
+import { AppMessageProvider } from '../components/common/AppMessageProvider';
 import { NotificationProvider } from '../context/NotificationContext';
 import { PageMetadata } from '../components/common/PageMetadata';
 
@@ -36,7 +37,7 @@ const DASHBOARD_MAP: Record<string, string> = {
   supplier: '/supplier/dashboard',
 };
 
-const AUTH_PAGES = ['register', 'team-login', 'team-register', 'partner-login', 'partner-register', 'admin-login', 'forgot-password', 'reset-password'];
+const AUTH_PAGES = ['login', 'auth', 'register', 'team-login', 'team-register', 'partner-login', 'partner-register', 'admin-login', 'forgot-password', 'reset-password'];
 const ROLE_PORTALS = ['admin', 'pm', 'site-manager', 'client', 'worker', 'supplier'];
 
 function InitialLayout() {
@@ -62,7 +63,7 @@ function InitialLayout() {
     const inRolePortal = ROLE_PORTALS.includes(firstSegment);
     const inLanding = firstSegment === '';
 
-    if (!session && inRolePortal) {
+    if (!session && (inRolePortal || firstSegment === 'pending-approval')) {
       router.replace('/team-login');
       return;
     }
@@ -70,9 +71,11 @@ function InitialLayout() {
     // Session exists — need to route to dashboard.
     // Use role from AuthContext; if it's null, fetch it ourselves as fallback.
     // Exception: never redirect away from reset-password.
-    if (session && (inAuthPage || inLanding) && firstSegment !== 'reset-password') {
+    let cancelled = false;
+    if (session && (inAuthPage || inLanding) && firstSegment !== 'reset-password' && firstSegment !== 'auth') {
 
       const routeWithRole = (resolvedRole: string | null) => {
+        if (cancelled) return;
         const normalized = normalizeRole(resolvedRole);
         // Just route to dashboard based on role, regardless of which login page was used
         const dest = DASHBOARD_MAP[normalized ?? ''];
@@ -88,17 +91,18 @@ function InitialLayout() {
       }
 
       // Role is null — fetch from profiles table directly as a fallback
-      supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', session.user.id)
-        .single()
-        .then(({ data: profile }) => {
-          const profileRole = profile?.role;
-          const resolvedRole = profileRole ?? null;
-          routeWithRole(resolvedRole);
-        });
-      return;
+      void Promise.resolve(
+        supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', session.user.id)
+          .single()
+      ).then(({ data: profile }) => {
+        const profileRole = profile?.role;
+        const resolvedRole = profileRole ?? null;
+        routeWithRole(resolvedRole);
+      }).catch(() => {});
+      return () => { cancelled = true; };
     }
 
 
@@ -178,11 +182,12 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <PageMetadata />
       <SafeAreaView className="flex-1" style={{ backgroundColor: 'transparent' }}>
-        <StatusBar style="light" />
+        <StatusBar style="auto" />
         <ThemeProvider>
           <AuthProvider>
             <NotificationProvider>
               <InitialLayout />
+              <AppMessageProvider />
               <ToastProvider />
             </NotificationProvider>
           </AuthProvider>

@@ -132,6 +132,10 @@ async def notify_material_approved(
     project_name: str
 ):
     """Send an email to a supplier when a material order is approved."""
+    from html import escape as _html_escape
+    safe_item = _html_escape(item_name)
+    safe_unit = _html_escape(unit)
+    safe_project = _html_escape(project_name)
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
       <div style="background: #F97316; padding: 24px; border-radius: 12px 12px 0 0;">
@@ -141,9 +145,9 @@ async def notify_material_approved(
         <h2 style="color: #1F2937;">New Approved Material Order</h2>
         <p style="color: #6B7280;">A new order has been approved and requires fulfillment:</p>
         <div style="background: #F9FAFB; padding: 16px; border-radius: 8px; margin: 16px 0;">
-          <p style="margin: 4px 0;"><strong>Item:</strong> {item_name}</p>
-          <p style="margin: 4px 0;"><strong>Quantity:</strong> {quantity} {unit}</p>
-          <p style="margin: 4px 0;"><strong>Project:</strong> {project_name}</p>
+          <p style="margin: 4px 0;"><strong>Item:</strong> {safe_item}</p>
+          <p style="margin: 4px 0;"><strong>Quantity:</strong> {quantity} {safe_unit}</p>
+          <p style="margin: 4px 0;"><strong>Project:</strong> {safe_project}</p>
         </div>
         <p style="color: #6B7280;">Please log in to your ConstructFlow Supplier Portal to confirm and schedule delivery.</p>
       </div>
@@ -165,6 +169,9 @@ async def notify_material_rejected(
     reason: str
 ):
     """Send an email to a site manager when their material request is rejected."""
+    from html import escape as _html_escape
+    safe_item = _html_escape(item_name)
+    safe_reason = _html_escape(reason)
     html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
       <div style="background: #EF4444; padding: 24px; border-radius: 12px 12px 0 0;">
@@ -174,8 +181,8 @@ async def notify_material_rejected(
         <h2 style="color: #1F2937;">Material Request Rejected</h2>
         <p style="color: #6B7280;">Your material request could not be approved at this time:</p>
         <div style="background: #F9FAFB; padding: 16px; border-radius: 8px; margin: 16px 0;">
-          <p style="margin: 4px 0;"><strong>Item:</strong> {item_name}</p>
-          <p style="margin: 4px 0; color: #EF4444;"><strong>Reason:</strong> {reason}</p>
+          <p style="margin: 4px 0;"><strong>Item:</strong> {safe_item}</p>
+          <p style="margin: 4px 0; color: #EF4444;"><strong>Reason:</strong> {safe_reason}</p>
         </div>
       </div>
       <div style="padding: 16px; background: #F9FAFB; border-radius: 0 0 12px 12px; text-align: center;">

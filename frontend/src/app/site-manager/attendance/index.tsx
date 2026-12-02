@@ -67,7 +67,10 @@ export default function SMAttendancePage() {
   const isMounted = useRef(true);
   const requestVersion = useRef(0);
 
-  const getTodayDateString = () => new Date().toISOString().split('T')[0];
+  const getTodayDateString = () => {
+    const slDate = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    return slDate.toISOString().split('T')[0];
+  };
 
   const fetchAttendanceData = useCallback(async (skipLoadingState = false) => {
     const version = ++requestVersion.current;
@@ -101,7 +104,7 @@ export default function SMAttendancePage() {
         const todayStr = getTodayDateString();
         const { data: attData, error: attDataError } = await supabase
           .from('attendance')
-          .select('id, worker_id, site_id, date, check_in_time, check_out_time, hours_worked')
+          .select('id, worker_id, site_id, date, status, check_in_time, check_out_time, hours_worked')
           .eq('site_id', siteId)
           .eq('date', todayStr);
       if (attDataError) throw attDataError;

@@ -457,7 +457,7 @@ def export_reports(
             "Total Slips": len(slips),
             "Total Payroll": format_lkr(total_p),
             "Paid Slips": sum(1 for s in slips if str(s.get("status") or "").lower() == "paid"),
-            "Pending Slips": sum(1 for s in slips if str(s.get("status") or "").lower() == "pending"),
+            "Pending Slips": sum(1 for s in slips if str(s.get("status") or "").lower() in ("pending", "draft")),
         }
 
         headers = ["Worker", "Project", "Period Start", "Period End", "Status", "Amount (LKR)"]
@@ -495,7 +495,8 @@ def export_reports(
         })
 
     # Generate format output
-    filename_base = f"ConstructFlow_{report_type}_{datetime.now(COLOMBO_TZ).strftime('%Y%m%d_%H%M')}"
+    safe_report_type = "".join(ch for ch in str(report_type) if ch.isalnum() or ch in ("-", "_")) or "report"
+    filename_base = f"ConstructFlow_{safe_report_type}_{datetime.now(COLOMBO_TZ).strftime('%Y%m%d_%H%M')}"
 
     if format == "pdf":
         file_bytes = generate_pdf_report(title, filters_desc, sections, {"metrics": summary_metrics})

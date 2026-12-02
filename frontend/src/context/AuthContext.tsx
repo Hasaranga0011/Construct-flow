@@ -110,7 +110,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (pendingRole) {
         try {
-           await fetch(`${getApiUrl()}/auth/google-role`, {
+           const roleRes = await fetch(`${getApiUrl()}/auth/google-role`, {
               method: 'POST',
               headers: {
                  'Content-Type': 'application/json',
@@ -118,7 +118,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
               },
               body: JSON.stringify({ role: pendingRole })
            });
-           await AsyncStorage.removeItem('pending_google_role');
+           if (roleRes.ok || (roleRes.status >= 400 && roleRes.status < 500)) {
+             await AsyncStorage.removeItem('pending_google_role');
+           }
+           if (!roleRes.ok) {
+             console.warn(`Failed to sync google role (HTTP ${roleRes.status})`);
+           }
            // The backend only assigns this role to brand-new (pending) accounts;
            // the authoritative role is read from `profiles` below.
         } catch (e) {

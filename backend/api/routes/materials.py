@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field, field_validator
 from ..models import MaterialCreate, MaterialResponse
 from core.notification_helper import create_notifications, create_notification
 from core.database import get_auth_client, client_for_token
-from core.security import require_manager_or_admin
+from core.security import get_current_user, require_manager_or_admin
+from core.access import require_project_member
 
 router = APIRouter(
     prefix="/materials",
@@ -12,23 +13,33 @@ router = APIRouter(
 )
 
 @router.get("/", response_model=List[MaterialResponse])
-def get_materials(request: Request, project_id: Optional[str] = Query(None, description="Filter by project ID")):
+def get_materials(
+    request: Request,
+    project_id: Optional[str] = Query(None, description="Filter by project ID"),
+    current_user: dict = Depends(get_current_user),
+):
+    if current_user.get("role") not in {"super_admin", "admin", "pm", "site_manager", "supplier"}:
+        raise HTTPException(status_code=403, detail="Not enough privileges to view materials")
     try:
         query = get_auth_client(request).table("materials").select("*")
         if project_id:
             query = query.eq("project_id", project_id)
             
         response = query.execute()
-        return response.data
+        return response.data or []
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to fetch materials")
 
 @router.post("/", response_model=MaterialResponse)
 def create_material(material: MaterialCreate, request: Request, current_user: dict = Depends(require_manager_or_admin)):
     try:
-        response = get_auth_client(request).table("materials").insert(material.model_dump()).execute()
+        db = get_auth_client(request)
+        if material.project_id:
+            require_project_member(db, material.project_id, current_user)
+        payload = material.model_dump(exclude_none=True)
+        response = db.table("materials").insert(payload).execute()
         
         if not response.data:
             raise HTTPException(status_code=400, detail="Failed to add material")
@@ -37,7 +48,7 @@ def create_material(material: MaterialCreate, request: Request, current_user: di
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to add material")
 
 class MaterialCatalogItem(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -121,8 +132,10 @@ def create_catalog_material(item: MaterialCatalogItem, request: Request, current
         if res.data:
             return res.data[0]
         raise HTTPException(status_code=400, detail="Failed to create material")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to create catalog material")
 
 @router.post("/check-stock")
 def check_low_stock(current_user: dict = Depends(require_manager_or_admin)):

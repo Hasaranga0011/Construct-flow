@@ -142,15 +142,16 @@ def generate_pdf_report(
         textColor=colors.white,
     )
 
+    from xml.sax.saxutils import escape as _xml_escape
     elements = []
 
     # Header block
     elements.append(Paragraph("ConstructFlow Management System", subtitle_style))
     elements.append(Spacer(1, 2))
-    elements.append(Paragraph(title, title_style))
+    elements.append(Paragraph(_xml_escape(str(title)), title_style))
     elements.append(Spacer(1, 4))
     now_str = datetime.now(COLOMBO_TZ).strftime("%d/%m/%Y %I:%M %p")
-    header_meta = f"Generated: {now_str} (Asia/Colombo) | Filters: {filters_desc}"
+    header_meta = f"Generated: {now_str} (Asia/Colombo) | Filters: {_xml_escape(str(filters_desc))}"
     elements.append(Paragraph(header_meta, subtitle_style))
     elements.append(Spacer(1, 14))
 
@@ -158,7 +159,7 @@ def generate_pdf_report(
     if summary_data and summary_data.get("metrics"):
         elements.append(Paragraph("Executive Overview", section_head_style))
         elements.append(Spacer(1, 6))
-        sum_rows = [[Paragraph(k, cell_style), Paragraph(str(v), cell_style)] for k, v in summary_data["metrics"].items()]
+        sum_rows = [[Paragraph(_xml_escape(str(k)), cell_style), Paragraph(_xml_escape(str(v)), cell_style)] for k, v in summary_data["metrics"].items()]
         sum_table = Table([[Paragraph("Indicator", head_cell_style), Paragraph("Value", head_cell_style)]] + sum_rows, colWidths=[200, 200])
         sum_table.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#0F172A")),
@@ -178,7 +179,7 @@ def generate_pdf_report(
         rows = sec.get("rows", [])
         subtotals = sec.get("subtotals")
 
-        elements.append(Paragraph(sec_title, section_head_style))
+        elements.append(Paragraph(_xml_escape(str(sec_title)), section_head_style))
         elements.append(Spacer(1, 6))
 
         if not rows:
@@ -187,15 +188,15 @@ def generate_pdf_report(
             continue
 
         table_data = []
-        table_data.append([Paragraph(str(h), head_cell_style) for h in headers])
+        table_data.append([Paragraph(_xml_escape(str(h)), head_cell_style) for h in headers])
 
         for r in rows:
-            table_data.append([Paragraph(str(c if c is not None else "—"), cell_style) for c in r])
+            table_data.append([Paragraph(_xml_escape(str(c if c is not None else "—")), cell_style) for c in r])
 
         if subtotals:
             subtotal_cells = []
             for c in subtotals:
-                subtotal_cells.append(Paragraph(f"<b>{c}</b>", cell_style))
+                subtotal_cells.append(Paragraph(f"<b>{_xml_escape(str(c))}</b>", cell_style))
             table_data.append(subtotal_cells)
 
         # Dynamic column widths
@@ -331,7 +332,10 @@ def generate_excel_report(
                     else:
                         cell.number_format = '#,##0.00'
                 else:
-                    cell.value = val
+                    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+                        cell.value = f"'{val}"
+                    else:
+                        cell.value = val
 
         # Auto-adjust column widths
         for col in ws.columns:
@@ -351,6 +355,12 @@ def generate_excel_report(
 # CSV Generation
 # ---------------------------------------------------------------------------
 
+def _safe_csv_cell(val: Any) -> Any:
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{val}"
+    return val
+
+
 def generate_csv_report(
     title: str,
     filters_desc: str,
@@ -365,12 +375,12 @@ def generate_csv_report(
     writer.writerow([])
 
     for sec in project_sections:
-        writer.writerow([f"=== {sec.get('project_name', 'Section')} ==="])
-        writer.writerow(sec.get("headers", []))
+        writer.writerow([_safe_csv_cell(f"Section: {sec.get('project_name', 'Section')}")])
+        writer.writerow([_safe_csv_cell(h) for h in sec.get("headers", [])])
         for r in sec.get("rows", []):
-            writer.writerow(r)
+            writer.writerow([_safe_csv_cell(c) for c in r])
         if sec.get("subtotals"):
-            writer.writerow(sec.get("subtotals"))
+            writer.writerow([_safe_csv_cell(c) for c in sec.get("subtotals")])
         writer.writerow([])
 
     return output.getvalue().encode("utf-8")
@@ -387,11 +397,17 @@ def generate_project_zip(
     format_type: str = "pdf",
 ) -> bytes:
     zip_buffer = io.BytesIO()
+    seen_names: dict[str, int] = {}
     with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for idx, sec in enumerate(project_sections):
             p_name = sec.get("project_name", f"project_{idx+1}")
             safe_filename = "".join(c for c in p_name if c.isalnum() or c in (' ', '-', '_')).strip().replace(' ', '_')
-            
+            if not safe_filename:
+                safe_filename = f"project_{idx+1}"
+            count = seen_names.get(safe_filename, 0) + 1
+            seen_names[safe_filename] = count
+            unique_name = safe_filename if count == 1 else f"{safe_filename}_{count}"
+
             if format_type == "xlsx":
                 file_bytes = generate_excel_report(title, filters_desc, [sec])
                 ext = "xlsx"
@@ -399,6 +415,6 @@ def generate_project_zip(
                 file_bytes = generate_pdf_report(title, filters_desc, [sec])
                 ext = "pdf"
 
-            zf.writestr(f"{safe_filename}_{ext}.{ext}", file_bytes)
+            zf.writestr(f"{unique_name}_{ext}.{ext}", file_bytes)
 
     return zip_buffer.getvalue()

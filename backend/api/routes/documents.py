@@ -39,6 +39,20 @@ def _check_project_access(project_id: str, current_user: dict) -> dict:
         return project
 
     if role == "pm":
+        if str(project.get("pm_id") or "") == str(user_id):
+            return project
+        try:
+            role_check = (
+                supabase.table("project_role_assignments")
+                .select("project_id")
+                .eq("user_id", user_id)
+                .eq("project_id", project_id)
+                .execute()
+            )
+            if role_check.data:
+                return project
+        except Exception:
+            pass
         pm_check = (
             supabase.table("pm_projects")
             .select("project_id")
@@ -168,15 +182,16 @@ def generate_invoice(
         c.save()
         buffer.seek(0)
 
+        safe_proj_id = "".join(ch for ch in str(project_id)[:8] if ch.isalnum() or ch in ("-", "_")) or "project"
         headers = {
-            "Content-Disposition": f'attachment; filename="Invoice_{project_id[:8]}.pdf"'
+            "Content-Disposition": f'attachment; filename="Invoice_{safe_proj_id}.pdf"'
         }
         return StreamingResponse(buffer, media_type="application/pdf", headers=headers)
 
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to generate invoice PDF")
 
 @router.get("/estimation/{estimation_id}/pdf")
 def generate_estimation_pdf(
@@ -184,6 +199,10 @@ def generate_estimation_pdf(
     current_user: dict = Depends(get_current_user)
 ):
     try:
+        role = current_user.get("role", "")
+        if role not in ("admin", "super_admin", "pm", "site_manager", "client"):
+            raise HTTPException(status_code=403, detail="Access denied: insufficient role")
+
         supabase = client_for_token(current_user["token"])
         
         # Fetch the estimation
@@ -192,6 +211,10 @@ def generate_estimation_pdf(
             raise HTTPException(status_code=404, detail="Estimation not found")
         
         est = est_res.data[0]
+        if est.get("project_id"):
+            _check_project_access(str(est["project_id"]), current_user)
+        elif role not in ("admin", "super_admin") and str(est.get("created_by") or "") != str(current_user.get("id") or ""):
+            raise HTTPException(status_code=403, detail="Access denied: not your estimation")
         
         # Parse JSON from project_name if available
         title = est.get("project_name", "AI Cost Estimate")
@@ -316,13 +339,14 @@ def generate_estimation_pdf(
         c.save()
         buffer.seek(0)
 
+        safe_est_id = "".join(ch for ch in str(estimation_id)[:8] if ch.isalnum() or ch in ("-", "_")) or "estimate"
         headers = {
-            "Content-Disposition": f'attachment; filename="Estimate_{str(estimation_id)[:8]}.pdf"'
+            "Content-Disposition": f'attachment; filename="Estimate_{safe_est_id}.pdf"'
         }
         return StreamingResponse(buffer, media_type="application/pdf", headers=headers)
 
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to generate estimation PDF")
 

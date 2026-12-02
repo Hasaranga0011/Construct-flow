@@ -460,7 +460,7 @@ export default function CreateSiteReportPage() {
             </View>
 
             <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Quick Select Material</Text>
-            <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project's stock and are deducted from it when you submit the report.</Text>
+            <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project&apos;s stock and are deducted from it when you submit the report.</Text>
             {/* Wrapped list with its own scroll, so long BOQ material lists stay reachable on web. */}
             <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 180 }} className="mb-3">
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

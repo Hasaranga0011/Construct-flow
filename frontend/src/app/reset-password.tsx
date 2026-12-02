@@ -1,13 +1,16 @@
 import AuthPageLayout from '../components/auth/AuthPageLayout';
-import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, Image } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, TextInput, Pressable, ActivityIndicator, Image, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { supabase } from '../lib/supabase';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../context/AuthContext';
 
 export default function ResetPasswordScreen() {
   const { role } = useAuth();
+  const incomingUrl = Linking.useURL();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [invalidLink, setInvalidLink] = useState(() => {
     if (typeof window === 'undefined' || !window.location) return false;
     const parameters = new URLSearchParams(window.location.hash.slice(1));
@@ -24,6 +27,54 @@ export default function ResetPasswordScreen() {
   const [checkingSession, setCheckingSession] = useState(!invalidLink);
   const router = useRouter();
   const loginRoute = role === 'client' || role === 'supplier' ? '/partner-login' : role === 'admin' ? '/admin-login' : '/team-login';
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !incomingUrl) return;
+    let active = true;
+    void (async () => {
+      try {
+        const parsed = new URL(incomingUrl);
+        const hashParams = new URLSearchParams(parsed.hash ? parsed.hash.slice(1) : '');
+        const queryParams = parsed.searchParams;
+        if (hashParams.has('error') || hashParams.has('error_code') || queryParams.has('error') || queryParams.has('error_code')) {
+          if (active) {
+            setInvalidLink(true);
+            setSessionReady(false);
+            setCheckingSession(false);
+            setErrorMsg('This reset link has expired or has already been used. Request a new link below.');
+          }
+          return;
+        }
+        const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+        const code = queryParams.get('code') || hashParams.get('code');
+        if (accessToken && refreshToken) {
+          const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+          if (active) {
+            setSessionReady(!error);
+            setCheckingSession(false);
+            if (error) setErrorMsg('This reset link has expired or has already been used. Request a new link below.');
+          }
+        } else if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (active) {
+            setSessionReady(!error);
+            setCheckingSession(false);
+            if (error) setErrorMsg('This reset link has expired or has already been used. Request a new link below.');
+          }
+        }
+      } catch {
+        // Ignore malformed deep link URLs
+      }
+    })();
+    return () => { active = false; };
+  }, [incomingUrl]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.location) return;
@@ -86,7 +137,7 @@ export default function ResetPasswordScreen() {
       if (error) throw error;
       await supabase.auth.signOut();
       setSuccessMsg('Password updated successfully! Redirecting to login…');
-      setTimeout(() => router.replace(loginRoute), 2500);
+      redirectTimerRef.current = setTimeout(() => router.replace(loginRoute), 2500);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : 'Unable to update your password. Check your connection and try again.');
     } finally {

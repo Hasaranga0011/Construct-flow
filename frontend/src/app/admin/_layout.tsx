@@ -17,7 +17,7 @@ const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Messages',     href: '/messages',     IconFamily: Ionicons,      iconName: 'chatbubbles' },
   { label: 'Suppliers',    href: '/suppliers',    IconFamily: Icon,  iconName: 'truck' },
   { label: 'AI Estimator', href: '/estimator',    IconFamily: Icon,  iconName: 'calculator' },
-  { label: 'Notifications',href: '/notifications',badge: 4, IconFamily: Ionicons, iconName: 'notifications' },
+  { label: 'Notifications',href: '/notifications',IconFamily: Ionicons, iconName: 'notifications' },
   { label: 'ML Insights',  href: '/insights',     IconFamily: Icon,        iconName: 'line-graph' },
   { label: 'Reports',      href: '/reports',      IconFamily: Icon,  iconName: 'chart-bar' },
   { label: 'Audit Logs',   href: '/audit',        IconFamily: Ionicons, iconName: 'shield-checkmark-outline' },

@@ -525,16 +525,23 @@ def _send_email_via_smtp_or_resend(
                     msg.attach(MIMEText(text_content, "plain", "utf-8"))
                 msg.attach(MIMEText(html_content, "html", "utf-8"))
 
-                if smtp_port == 465:
-                    server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12)
-                else:
-                    server = smtplib.SMTP(smtp_host, smtp_port, timeout=12)
-                    if use_tls:
-                        server.starttls()
+                server = None
+                try:
+                    if smtp_port == 465:
+                        server = smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12)
+                    else:
+                        server = smtplib.SMTP(smtp_host, smtp_port, timeout=12)
+                        if use_tls:
+                            server.starttls()
 
-                server.login(smtp_user, smtp_password)
-                server.sendmail(smtp_from, [to_email], msg.as_string())
-                server.quit()
+                    server.login(smtp_user, smtp_password)
+                    server.sendmail(smtp_from, [to_email], msg.as_string())
+                finally:
+                    if server is not None:
+                        try:
+                            server.quit()
+                        except Exception:
+                            pass
 
                 logger.info(f"Email sent via SMTP to {to_email}")
                 return True, "smtp", f"Email delivered directly to {to_email} via SMTP", None

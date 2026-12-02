@@ -161,11 +161,18 @@ class ClientUpdateRequest(BaseModel):
     name: Optional[str] = None
     company: Optional[str] = None
 
-@router.put("/{client_id}", dependencies=[Depends(require_admin)])
-def update_client(client_id: str, req: ClientUpdateRequest, request: Request):
+@router.put("/{client_id}")
+def update_client(client_id: str, req: ClientUpdateRequest, request: Request, current_user: dict = Depends(require_admin)):
     try:
+        if str(client_id) == str(current_user.get("id")):
+            raise HTTPException(status_code=400, detail="Cannot modify your own admin account via client endpoint")
         # Use service role to bypass RLS and broken RPCs
         admin_client = new_supabase_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+        target_res = admin_client.table("profiles").select("id, role").eq("id", client_id).execute()
+        if not target_res.data:
+            raise HTTPException(status_code=404, detail="Client not found")
+        if str(target_res.data[0].get("role") or "").lower() != "client":
+            raise HTTPException(status_code=400, detail="Target account is not a client")
 
         updates = {}
         if req.name is not None:
@@ -179,14 +186,21 @@ def update_client(client_id: str, req: ClientUpdateRequest, request: Request):
         return {"message": "Client updated successfully"}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to update client")
 
-@router.delete("/{client_id}", dependencies=[Depends(require_admin)])
-def delete_client(client_id: str, request: Request):
+@router.delete("/{client_id}")
+def delete_client(client_id: str, request: Request, current_user: dict = Depends(require_admin)):
     try:
+        if str(client_id) == str(current_user.get("id")):
+            raise HTTPException(status_code=400, detail="You cannot delete your own admin account")
         # Use service role to completely delete user from auth and profiles
         admin_client = new_supabase_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+        target_res = admin_client.table("profiles").select("id, role").eq("id", client_id).execute()
+        if not target_res.data:
+            raise HTTPException(status_code=404, detail="Client not found")
+        if str(target_res.data[0].get("role") or "").lower() != "client":
+            raise HTTPException(status_code=400, detail="Target account is not a client")
 
         try:
             admin_client.auth.admin.delete_user(client_id)
@@ -198,6 +212,6 @@ def delete_client(client_id: str, request: Request):
         return {"message": "Client deleted successfully"}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to delete client")
 

@@ -71,6 +71,6 @@ def test_update_preserves_omitted_assignments_and_explicit_clear(monkeypatch):
     setup_calls = []
     monkeypatch.setattr(projects, "setup_client", lambda: client)
     monkeypatch.setattr(projects, "ensure_project_attendance", lambda c, p: setup_calls.append(p))
-    projects.update_project("proj-123", ProjectUpdate(name="Renamed", workers=[]), object())
+    projects.update_project("proj-123", ProjectUpdate(name="Renamed", workers=[]), object(), {"id": "admin-1", "role": "super_admin"})
     assert setup_calls == ["proj-123"]
     assert client.calls == [("save_project_with_assignments", {"p_project_id": "proj-123", "p_data": {"name": "Renamed", "workers": []}})]

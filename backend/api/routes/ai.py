@@ -787,6 +787,8 @@ def get_historical_projects_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Returns all real historical projects and their variance."""
+    if current_user.get("role") not in ("admin", "super_admin", "pm"):
+        raise HTTPException(403, "Only administrators and project managers can view historical project data.")
     return get_all_historical_projects_for_display()
 
 
@@ -820,8 +822,8 @@ def import_price_indices_endpoint(
 
 class CompareBOQRequest(BaseModel):
     boq_total: float = Field(..., ge=0)
-    square_footage: float = Field(2000.0, gt=0)
-    num_floors: int = Field(1, ge=1)
+    square_footage: float = Field(2000.0, gt=50)
+    num_floors: int = Field(1, ge=1, le=100)
     district: Optional[str] = "Colombo"
     project_type: str = "Residential House"
     quality_tier: str = "Standard"
