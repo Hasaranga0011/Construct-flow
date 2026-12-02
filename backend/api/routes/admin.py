@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from supabase import create_client
 
 from core.config import settings
@@ -121,11 +121,19 @@ _ALLOWED_ROLES = {
 
 class CreateUserRequest(BaseModel):
     email: EmailStr
-    full_name: str
+    full_name: str = Field(min_length=2, max_length=120)
     role: str
     contact_number: Optional[str] = None
     send_email: bool = True
-    password: Optional[str] = None  # If None, a secure random password is generated
+    # If None, a secure random password is generated; a chosen one follows the registration rule.
+    password: Optional[str] = Field(default=None, min_length=12, max_length=128)
+
+    @field_validator("full_name")
+    @classmethod
+    def name_not_blank(cls, value):
+        if len(value.strip()) < 2:
+            raise ValueError("Full name must contain at least 2 characters")
+        return value.strip()
     worker_type: Optional[str] = None
     daily_rate: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
 

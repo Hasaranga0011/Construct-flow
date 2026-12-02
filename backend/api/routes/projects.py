@@ -837,6 +837,32 @@ async def apply_boq_to_existing_project(
 
 
 
+def _already_in_project_cost(supabase, project_id: str, expense) -> Optional[str]:
+    """Project cost already includes received purchase orders and paid payslips.
+    A manual expense with the same amount is almost certainly the same money entered twice."""
+    category = (expense.category or "").strip().lower()
+    amount = float(expense.amount or 0)
+    if category not in {"material", "labour"} or amount <= 0:
+        return None
+    try:
+        if category == "material":
+            rows = supabase.table("purchase_orders").select("po_number,total_price,status").eq("project_id", project_id).execute().data or []
+            for row in rows:
+                if row.get("status") in {"Received", "Delivered"} and abs(float(row.get("total_price") or 0) - amount) < 1:
+                    return (f"Purchase order {row.get('po_number') or ''} (Rs. {amount:,.2f}) is already counted in the project cost when it is received. "
+                            "Add a material expense only for cash purchases made outside purchase orders.")
+        else:
+            rows = supabase.table("salary_slips").select("total_amount,total_pay,status").eq("project_id", project_id).eq("status", "Paid").execute().data or []
+            for row in rows:
+                paid = float(row.get("total_amount") or row.get("total_pay") or 0)
+                if abs(paid - amount) < 1:
+                    return (f"A paid payslip of Rs. {amount:,.2f} is already counted in the project cost. "
+                            "Add a labour expense only for casual labour that is not paid through payroll.")
+    except Exception:
+        return None  # the check is a safeguard; it never blocks an expense on its own failure
+    return None
+
+
 @router.post("/{project_id}/expenses", response_model=ExpenseResponse)
 def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: dict = Depends(get_current_user)):
     if current_user["role"] not in {"super_admin", "pm", "site_manager"}:
@@ -847,6 +873,9 @@ def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: d
     # Stock usage has one entry point, the daily site report, so it can never be deducted twice.
     if expense.quantity_used:
         raise HTTPException(status_code=422, detail="Record material usage in the daily site report. Expenses record money only.")
+    duplicate = _already_in_project_cost(supabase, project_id, expense)
+    if duplicate:
+        raise HTTPException(status_code=409, detail=duplicate)
     if expense.expense_date:
         try:
             project_rows = supabase.table("projects").select("start_date").eq("id", project_id).execute().data or []

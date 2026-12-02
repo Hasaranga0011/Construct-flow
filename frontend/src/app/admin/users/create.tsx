@@ -104,12 +104,12 @@ export default function AdminUsersCreatePage() {
   }, [resetForm]));
 
   const handleCreate = async () => {
-    if (!fullName || !email || !password || !selectedRole) {
+    if (fullName.trim().length < 2 || !email || !password || !selectedRole) {
       notify('Error', 'Name, email, password, and role are required.');
       return;
     }
-    if (password.length < 6) {
-      notify('Error', 'Password must be at least 6 characters.');
+    if (password.length < 12) {
+      notify('Error', 'Password must be at least 12 characters (same rule as self-registration).');
       return;
     }
     if (password !== confirmPassword) {
@@ -226,7 +226,7 @@ export default function AdminUsersCreatePage() {
             <View className="flex-row items-center border border-gray-200 rounded-lg bg-gray-50 mb-4 pr-3">
               <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                 className="flex-1 px-4 py-3 text-sm text-gray-800 outline-none"
-                placeholder="Min 6 characters"
+                placeholder="Min 12 characters"
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}

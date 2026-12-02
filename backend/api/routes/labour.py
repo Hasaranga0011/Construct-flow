@@ -183,6 +183,13 @@ def create_labour(labour: LabourCreate, current_user: dict = Depends(get_current
             check_in = now
         if work_date > now.astimezone(ZoneInfo('Asia/Colombo')).date():
             raise HTTPException(422, 'Future attendance cannot be recorded')
+        try:
+            start_rows = client.table('projects').select('start_date').eq('id', labour.project_id).execute().data or []
+        except Exception:
+            start_rows = []
+        project_start = str((start_rows[0].get('start_date') if start_rows else '') or '')[:10]
+        if project_start and work_date.isoformat() < project_start:
+            raise HTTPException(422, f'Attendance cannot be recorded before the project start date ({project_start})')
         from datetime import timedelta
         check_out = check_in + timedelta(hours=hours) if check_in and hours else None
         if check_in and check_in > now or check_out and check_out > now:

@@ -157,6 +157,16 @@ export default function AdminCreateExpensePage() {
                 </Pressable>
               ))}
             </View>
+            {/* Project cost already includes received purchase orders and paid payslips. */}
+            {(category === 'Material' || category === 'Labour') && (
+              <View className="mt-3 p-3 rounded-xl bg-blue-50 dark:bg-gray-800 border border-blue-200 dark:border-gray-700">
+                <Text className="text-xs text-blue-900 dark:text-blue-200 leading-5">
+                  {category === 'Material'
+                    ? 'Only for cash or local purchases made without a purchase order. Materials ordered through Purchase Orders are added to the project cost automatically when they are received.'
+                    : 'Only for casual labour not paid through payroll. Paid worker and staff payslips are added to the project cost automatically.'}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Material Selection & Auto Stock Deduction */}

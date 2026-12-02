@@ -15,7 +15,7 @@ class ProjectBase(BaseModel):
     status: str = "Planning"
     completion_percentage: int = Field(default=0, ge=0, le=100)
     total_budget: float = Field(default=0, ge=0, allow_inf_nan=False)
-    spent_cost: float = 0.0
+    spent_cost: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     start_date: date
     end_date: date
     client_id: Optional[str] = None
@@ -52,7 +52,7 @@ class ProjectUpdate(BaseModel):
     completion_percentage: Optional[int] = Field(default=None, ge=0, le=100)
     total_budget: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     budget: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
-    spent_cost: Optional[float] = None
+    spent_cost: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     start_date: Optional[date] = None
     end_date: Optional[date] = None
     client_id: Optional[str] = None
@@ -70,6 +70,13 @@ class ProjectUpdate(BaseModel):
     admins: Optional[list[str]] = None
 
     model_config = {"extra": "ignore"}
+
+    @field_validator("name", "location")
+    @classmethod
+    def not_blank(cls, v):
+        if v is not None and not v.strip():
+            raise ValueError("Project name and location cannot be blank")
+        return v.strip() if v is not None else v
 
     @field_validator("client_id", "pm_id", mode="before")
     @classmethod
@@ -246,6 +253,22 @@ class ExpenseBase(BaseModel):
     boq_item_id: Optional[uuid.UUID] = None
 
 class ExpenseCreate(ExpenseBase):
+    @field_validator('title')
+    @classmethod
+    def title_present(cls, value):
+        value = (value or '').strip()
+        if not value or len(value) > 200:
+            raise ValueError('Expense title must contain 1 to 200 characters')
+        return value
+
+    @field_validator('amount')
+    @classmethod
+    def amount_positive(cls, value):
+        # An expense records money spent; material usage is recorded in site reports.
+        if value <= 0:
+            raise ValueError('Expense amount must be greater than zero')
+        return value
+
     @field_validator('expense_date')
     @classmethod
     def expense_date_not_future(cls, value):
