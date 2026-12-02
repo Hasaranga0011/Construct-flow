@@ -61,3 +61,9 @@ def test_expense_cannot_deduct_stock():
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
         ExpenseCreate(project_id="p1", title="Cement used", amount=100, category="Equipment", material_id="m1", quantity_used=5)
+
+
+def test_project_manager_does_not_receive_goods():
+    with pytest.raises(HTTPException) as exc:
+        po.receive_po("o1", PM)
+    assert exc.value.status_code == 403 and "site manager" in exc.value.detail

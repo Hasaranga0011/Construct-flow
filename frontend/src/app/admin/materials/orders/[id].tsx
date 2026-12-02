@@ -96,6 +96,7 @@ export default function AdminMaterialsOrdersIdPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const isPM = usePathname().startsWith('/pm/');
+  const isAdminPortal = !isPM;
   const { isMobile } = useResponsive();
   const [loadError, setLoadError] = useState('');
 
@@ -336,7 +337,31 @@ export default function AdminMaterialsOrdersIdPage() {
           </View>
 
           {/* Action Buttons Section */}
-          {!isCompleted && (order.status !== 'Pending Delivery' || canCancel) && (
+          {/* Delivered: the site manager confirms what arrived; the PM can then close the order short. */}
+          {order.status === 'Delivered' && (
+            <View className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 w-full" style={{ gap: 16 }}>
+              <View>
+                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-gray-800 mb-1">Delivery receipt</Text>
+                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-600 text-sm leading-5">
+                  Received on site: <Text className="font-bold text-gray-800">{Number(order.quantity_received || 0)} of {Number(order.quantity_ordered || 0)} {order.unit || ''}</Text>
+                </Text>
+                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-sm leading-5 mt-1">
+                  {Number(order.quantity_received || 0) > 0
+                    ? 'The site manager has confirmed part of this delivery. If the rest will not arrive, close the order short below.'
+                    : 'Waiting for the site manager to count the goods on site and confirm the quantity received (Site Manager → Materials → Incoming Deliveries).'}
+                </Text>
+              </View>
+              {isAdminPortal && Number(order.quantity_received || 0) < Number(order.quantity_ordered || 0) && (
+                <View>
+                  <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mb-2">Administrator fallback: use only when no site manager is available to confirm the delivery.</Text>
+                  <GoodsReceiptForm order={order} onReceived={fetchOrder} />
+                </View>
+              )}
+              <CloseShortForm order={order} onClosed={fetchOrder} />
+            </View>
+          )}
+
+          {!isCompleted && order.status !== 'Delivered' && (order.status !== 'Pending Delivery' || canCancel) && (
             <View className={`bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 flex-col ${isMobile ? 'gap-6' : 'md:flex-row md:justify-between md:items-center'}`}>
               <View className={isMobile ? "w-full" : "flex-1 mr-4"}>
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-gray-800 mb-1">Update Order Status</Text>
@@ -356,12 +381,6 @@ export default function AdminMaterialsOrdersIdPage() {
                   </Pressable>
                 )}
 
-                {order.status === 'Delivered' && (
-                  <GoodsReceiptForm order={order} onReceived={fetchOrder} />
-                )}
-                {order.status === 'Delivered' && (
-                  <CloseShortForm order={order} onClosed={fetchOrder} />
-                )}
 
                 {order.status === 'Suggested' && (
                   <>

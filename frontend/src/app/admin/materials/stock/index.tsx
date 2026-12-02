@@ -7,7 +7,7 @@ import { ModalViewport } from '@/components/common/ModalViewport';
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable, Platform, Modal } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
-import { useRouter } from 'expo-router';
+import { useRouter, usePathname } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { TopNav } from '@/components/common/TopNav';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -19,6 +19,9 @@ import { useAuth } from '@/context/AuthContext';
 
 export default function AdminStockLevels() {
   const router = useRouter();
+  const pathname = usePathname();
+  // Material details open inside the current portal (/admin or /pm).
+  const detailBase = pathname?.startsWith('/pm') ? '/pm/materials' : '/admin/materials';
   const { user, role } = useAuth();
   const isPM = role === 'pm';
   const { isMobile } = useResponsive();
@@ -190,7 +193,7 @@ export default function AdminStockLevels() {
                 <View key={m.id} style={{ flexDirection: 'column', backgroundColor: '#fff', borderRadius: 12, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: '#F3F4F6', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
                     <View style={{ flex: 1 }}>
-                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16 }]}>{m.name || 'Unnamed Material'}</Text>
+                      <Pressable accessibilityRole="link" accessibilityLabel={`Open ${m.name || 'material'} details`} onPress={() => router.push(`${detailBase}/${m.id}` as any)}><Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#111827', fontWeight: 'bold', fontSize: 16, textDecorationLine: 'underline' }]}>{m.name || 'Unnamed Material'}</Text></Pressable>
                       {m.project_id ? (
                         <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#6B7280', fontSize: 12 }]}>Project: {m.project?.name}</Text>
                       ) : (
@@ -212,7 +215,7 @@ export default function AdminStockLevels() {
                       <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#374151', fontWeight: 'bold', fontSize: 14 }]}>{currentStock} {m.unit || 'units'}</Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', width: '40%' }}>
-                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#9CA3AF', fontSize: 12, marginBottom: 4 }]}>Stock Level: {pct}%</Text>
+                      <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: '#9CA3AF', fontSize: 12, marginBottom: 4 }]}>Stock Level: {pct}% · min {m.minimum_threshold ?? 0} {m.unit || ''}</Text>
                       <View style={{ width: '100%', height: 6, backgroundColor: '#E5E7EB', borderRadius: 3, overflow: 'hidden' }}>
                         <View
                           style={{ height: '100%', width: `${pct}%`, backgroundColor: pct < 25 ? '#EF4444' : pct < 50 ? '#FACC15' : '#22C55E' }}
@@ -224,7 +227,7 @@ export default function AdminStockLevels() {
               ) : (
                 <View key={m.id} className="flex-row items-center py-4 border-b border-gray-100 hover:bg-gray-50 transition-colors">
                   <View className="w-[25%] px-6">
-                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-bold text-sm truncate">{m.name || 'Unnamed Material'}</Text>
+                    <Pressable accessibilityRole="link" accessibilityLabel={`Open ${m.name || 'material'} details`} onPress={() => router.push(`${detailBase}/${m.id}` as any)}><Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-bold text-sm truncate underline">{m.name || 'Unnamed Material'}</Text></Pressable>
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px]">Updated: {m.last_updated && Number.isFinite(new Date(m.last_updated).getTime()) ? format(new Date(m.last_updated), 'MMM dd, yyyy') : 'Not recorded'}</Text>
                   </View>
 
@@ -252,6 +255,7 @@ export default function AdminStockLevels() {
                       </View>
                       <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-600 text-xs font-bold w-8 text-right">{pct}%</Text>
                     </View>
+                    <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px] mt-1">Reorder level: {m.minimum_threshold ?? 0} {m.unit || ''}</Text>
                   </View>
 
                   <View className="w-[15%] pr-6 items-end">

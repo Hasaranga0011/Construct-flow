@@ -644,8 +644,9 @@ def deliver_po(po_id: str, current_user: dict = Depends(get_current_user)):
 
 @router.patch("/{po_id}/receive")
 def receive_po(po_id: str, current_user: dict = Depends(get_current_user), payload: Optional[ReceiptQuantity] = Body(None)):
-    if current_user["role"] not in {"super_admin", "pm", "site_manager"}:
-        raise HTTPException(status_code=403, detail="Only the project team can receive goods")
+    # Goods are counted and accepted on site by the site manager; the administrator may act as a fallback.
+    if current_user["role"] not in {"super_admin", "site_manager"}:
+        raise HTTPException(status_code=403, detail="The site manager confirms the quantity received on site")
     if isinstance(payload, ReceiptQuantity):
         from api.routes.workflow import transition
         client = client_for_token(current_user["token"])
