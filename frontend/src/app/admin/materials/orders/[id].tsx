@@ -1,6 +1,7 @@
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import { GoodsReceiptForm } from '@/components/materials/GoodsReceiptForm';
+import { CloseShortForm } from '@/components/materials/CloseShortForm';
 import { notify, confirmAction } from '@/utils/notify';
 import { positiveQuantity, validReportDate } from '@/utils/siteWorkflow';
 import { firstRelation } from '@/utils/relations';
@@ -357,6 +358,9 @@ export default function AdminMaterialsOrdersIdPage() {
 
                 {order.status === 'Delivered' && (
                   <GoodsReceiptForm order={order} onReceived={fetchOrder} />
+                )}
+                {order.status === 'Delivered' && (
+                  <CloseShortForm order={order} onClosed={fetchOrder} />
                 )}
 
                 {order.status === 'Suggested' && (

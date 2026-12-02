@@ -84,11 +84,6 @@ export default function AdminCreateExpensePage() {
       return;
     }
 
-    const qtyNum = quantityUsed ? parseFloat(quantityUsed) : undefined;
-    if (category === 'Material' && selectedMaterial && qtyNum && qtyNum > Number(selectedMaterial.current_stock || 0)) {
-      toast.error(`Quantity used (${qtyNum}) is more than the current stock (${selectedMaterial.current_stock || 0}).`);
-      return;
-    }
 
     try {
       setLoading(true);
@@ -103,11 +98,10 @@ export default function AdminCreateExpensePage() {
         expense_date: form.expense_date,
         category,
       };
+      // Expenses record money only. Material usage (stock deduction) is recorded once,
+      // in the daily site report, so the same usage can never be deducted twice.
       if (category === 'Material' && selectedMaterialId) {
         payload.material_id = selectedMaterialId;
-        if (qtyNum && qtyNum > 0) {
-          payload.quantity_used = qtyNum;
-        }
       }
 
       const response = await fetch(`${getApiUrl()}/projects/${payload.project_id}/expenses`, {
@@ -124,11 +118,7 @@ export default function AdminCreateExpensePage() {
         throw new Error(apiErrorMessage(err) || "Failed to create expense");
       }
 
-      toast.success(
-        payload.material_id && payload.quantity_used
-          ? 'Expense logged & material stock deducted!'
-          : 'Expense added successfully'
-      );
+      toast.success('Expense added successfully');
       router.back();
     } catch (err: any) {
       toast.error(err.message);
@@ -173,7 +163,7 @@ export default function AdminCreateExpensePage() {
           {category === 'Material' && materials.length > 0 && (
             <View className="mb-5 bg-orange-50/70 dark:bg-gray-800/60 border border-orange-200 dark:border-gray-700 rounded-2xl p-4">
               <Text className="text-xs font-bold text-gray-800 dark:text-gray-200 mb-2">
-                Select Project Material (Auto-deducts from Stock)
+                Link to a project material (optional)
               </Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
                 <View className="flex-row gap-2">
@@ -201,22 +191,9 @@ export default function AdminCreateExpensePage() {
                 </View>
               </ScrollView>
 
-              {selectedMaterial && (
-                <View className="mt-1">
-                  <Text className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                    Quantity Used ({selectedMaterial.unit || 'units'}) — Available: {selectedMaterial.current_stock ?? 0}
-                  </Text>
-                  <TextInput
-                    maxFontSizeMultiplier={1.3}
-                    style={{ minHeight: 42 }}
-                    className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl px-3.5 py-2 text-sm text-gray-800 dark:text-white font-semibold"
-                    placeholder={`e.g. 10 ${selectedMaterial.unit || ''}`}
-                    keyboardType="numeric"
-                    value={quantityUsed}
-                    onChangeText={handleQuantityChange}
-                  />
-                </View>
-              )}
+              <Text className="text-xs text-gray-600 dark:text-gray-400 leading-5">
+                This records the cost only. Material used on site is deducted from stock in the daily site report (Site Manager → Reports → Materials Used).
+              </Text>
             </View>
           )}
 

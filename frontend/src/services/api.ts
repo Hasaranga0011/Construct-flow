@@ -223,6 +223,7 @@ export const api = {
     approve: (id: string, data: any) => fetchWithAuth(`/purchase-orders/${id}/approve`, { method: 'PATCH', body: JSON.stringify(data) }),
     reject: (id: string) => fetchWithAuth(`/purchase-orders/${id}/reject`, { method: 'PATCH' }),
     cancel: (id: string, reason?: string) => fetchWithAuth(`/purchase-orders/${id}/cancel`, { method: 'PATCH', body: JSON.stringify({ reason: reason || null }) }),
+    closeShort: (id: string, reason: string) => fetchWithAuth(`/purchase-orders/${id}/close-short`, { method: 'PATCH', body: JSON.stringify({ reason }) }),
     suggest: (id: string, data: any) => fetchWithAuth(`/purchase-orders/${id}/suggest`, { method: 'PATCH', body: JSON.stringify(data) }),
     deliver: (id: string) => fetchWithAuth(`/purchase-orders/${id}/deliver`, { method: 'PATCH' }),
     receive: (id: string) => fetchWithAuth(`/purchase-orders/${id}/receive`, { method: 'PATCH' }),

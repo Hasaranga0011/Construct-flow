@@ -844,6 +844,9 @@ def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: d
     supabase = authorized_project_client(project_id, current_user, write=True)
     if expense.project_id != project_id:
         raise HTTPException(status_code=400, detail="Expense project does not match URL")
+    # Stock usage has one entry point, the daily site report, so it can never be deducted twice.
+    if expense.quantity_used:
+        raise HTTPException(status_code=422, detail="Record material usage in the daily site report. Expenses record money only.")
     if expense.expense_date:
         try:
             project_rows = supabase.table("projects").select("start_date").eq("id", project_id).execute().data or []

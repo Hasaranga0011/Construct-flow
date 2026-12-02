@@ -151,6 +151,11 @@ def check_stock(supabase):
     try:
         from datetime import datetime
         from zoneinfo import ZoneInfo
+        try:
+            # Reorder points follow recent usage and supplier lead time (see migration 20261203).
+            supabase.rpc("recalculate_reorder_points", {"p_project_id": None}).execute()
+        except Exception:
+            pass
         res = supabase.table("materials").select("*").execute()
         materials = res.data or []
 

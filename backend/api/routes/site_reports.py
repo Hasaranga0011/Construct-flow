@@ -1,3 +1,4 @@
+import logging as _logging
 from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
@@ -128,6 +129,11 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
             report = saved[0] if isinstance(saved, list) and saved else saved
             if not report:
                 raise HTTPException(status_code=400, detail="Failed to create site report")
+            try:
+                # New usage changes the average daily usage, so refresh this project's reorder points.
+                supabase.rpc("recalculate_reorder_points", {"p_project_id": payload.project_id}).execute()
+            except Exception:
+                _logging.getLogger(__name__).warning("Reorder point refresh skipped after site report", exc_info=True)
         else:
             res = supabase.table("site_reports").insert(report_data).execute()
             if not res.data:

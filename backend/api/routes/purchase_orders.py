@@ -549,6 +549,28 @@ class OrderCancel(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class OrderCloseShort(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.patch("/{po_id}/close-short")
+def close_po_short(po_id: str, payload: OrderCloseShort, current_user: dict = Depends(require_manager_or_admin)):
+    """Accept what was received and close the order; the unreceived balance is released to the BOQ."""
+    supabase = client_for_token(current_user["token"])
+    order = check_order_access(supabase, po_id, current_user)
+    received = float(order.get("quantity_received") or 0)
+    ordered = float(order.get("quantity_ordered") or 0)
+    if order.get("status") != "Delivered" or received <= 0 or received >= ordered:
+        raise HTTPException(status_code=409, detail="Only a delivered order with part of the quantity received can be closed short")
+    try:
+        saved = supabase.rpc("close_purchase_order_short", {"p_order_id": po_id, "p_reason": payload.reason.strip()}).execute().data
+        return saved[0] if isinstance(saved, list) and saved else saved
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise order_error(e) from e
+
+
 @router.patch("/{po_id}/cancel")
 def cancel_po(po_id: str, payload: Optional[OrderCancel] = Body(None), current_user: dict = Depends(require_manager_or_admin)):
     """The project team may cancel an order that has not been delivered; its BOQ quantity is released."""

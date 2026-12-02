@@ -37,6 +37,7 @@ class Client:
         self.rpc_calls.append((name, args))
         def run():
             if self.rpc_error: raise self.rpc_error
+            if name == "recalculate_reorder_points": return SimpleNamespace(data=1)
             return SimpleNamespace(data={"id": "r2", **args["p_report"]})
         return SimpleNamespace(execute=run)
 
@@ -51,6 +52,7 @@ def test_stock_material_goes_through_stock_function(monkeypatch):
     report = site_reports.create_site_report(payload([{"name": "Cement", "qty": 20, "unit": "bags", "material_id": "m1"}]), USER)
     assert report["id"] == "r2"
     assert client.rpc_calls[0][0] == "submit_site_report_with_usage"
+    assert client.rpc_calls[1] == ("recalculate_reorder_points", {"p_project_id": "p1"})
     assert not [t for t, _ in client.inserts if t == "site_reports"]
 
 
