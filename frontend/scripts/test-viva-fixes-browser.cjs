@@ -47,7 +47,7 @@ async function expectMessage(page, pattern) {
 
       await page.getByText('Other', { exact: true }).click();
       await page.getByText('Reason *', { exact: true }).waitFor();
-      await page.getByPlaceholder('e.g., Cement Bags, Site Equipment').fill('Tea for site meeting');
+      await page.getByPlaceholder('e.g., Concrete mixer hire, Transport').fill('Tea for site meeting');
       await page.getByPlaceholder('0.00').fill('1200');
       await page.getByText('Save Expense', { exact: true }).click();
       await expectMessage(page, /Enter the reason/);
@@ -60,16 +60,18 @@ async function expectMessage(page, pattern) {
       await expectMessage(page, /greater than zero/);
       assert(!seen.some(row => row.path.endsWith('/expenses')));
 
-      await page.getByPlaceholder('0.00').fill('1200');
+      await page.getByPlaceholder('0.00').fill('');
+      await page.getByPlaceholder('0.00').pressSequentially('125000');
+      assert.equal(await page.getByPlaceholder('0.00').inputValue(), '125,000');
       await page.getByText('Save Expense', { exact: true }).click();
       for (let i = 0; i < 50 && !seen.some(row => row.path.endsWith('/expenses')); i++) await page.waitForTimeout(100);
       const sent = seen.find(row => row.path.endsWith('/expenses'));
       assert(sent, 'expense was not sent');
       assert.equal(sent.data.category, 'Other');
       assert.equal(sent.data.description, 'Monthly progress meeting');
-      assert.equal(sent.data.amount, 1200);
+      assert.equal(sent.data.amount, 125000);
       assert(!('material_id' in sent.data) && !('quantity_used' in sent.data));
-      pass('zero amount is refused; a valid "Other" expense sends money only, with its reason');
+      pass('zero amount is refused; typing 125000 shows 125,000 and sends 125000 with its reason');
       await context.close();
     }
 

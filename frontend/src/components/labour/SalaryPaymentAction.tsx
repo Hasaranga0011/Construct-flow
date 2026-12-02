@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useState } from 'react';
 import { View, Text } from 'react-native';
 import { Button, FormField, InlineNotice } from '@/components/ui';
@@ -24,7 +25,7 @@ export function SalaryPaymentAction({ slip, onPaid }: { slip: { id: string; proj
   return <View className="mt-4">
     {!open ? <Button label="Record salary payment" variant="secondary" onPress={() => { setOpen(true); setAmount(''); setError(''); }} /> : <View className="gap-3">
       <Text className="text-sm text-slate-600">Only record this after paying the worker {formatCurrencyExact(Number(total))}. This updates the project ledger.</Text>
-      <FormField label="Confirm amount paid" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" editable={!busy} />
+      <FormField label="Confirm amount paid" value={groupMoneyInput(amount)} onChangeText={t => setAmount(cleanMoneyInput(t))} keyboardType="decimal-pad" editable={!busy} />
       <InlineNotice message={error} />
       <Button label="Confirm salary paid" loading={busy} onPress={save} />
       <Button label="Cancel" variant="ghost" disabled={busy} onPress={() => setOpen(false)} />

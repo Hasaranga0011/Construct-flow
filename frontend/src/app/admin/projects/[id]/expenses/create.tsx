@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { DateField } from '@/components/common/DateField';
 import { getApiUrl } from '../../../../../lib/apiUrl';
 import { BoqItemSelect } from '@/components/projects/BoqItemSelect';
@@ -136,7 +137,7 @@ export default function AdminCreateExpensePage() {
               <Ionicons name="pricetag-outline" size={20} color="#9CA3AF" className="mr-3" />
               <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                 className="flex-1 text-gray-800 dark:text-white font-medium"
-                placeholder="e.g., Cement Bags, Site Equipment"
+                placeholder="e.g., Concrete mixer hire, Transport"
                 placeholderTextColor="#9CA3AF"
                 value={form.title}
                 onChangeText={(t) => setForm({...form, title: t})}
@@ -153,9 +154,9 @@ export default function AdminCreateExpensePage() {
                 placeholder="0.00"
                 placeholderTextColor="#9CA3AF"
                 keyboardType="numeric"
-                value={form.amount}
+                value={groupMoneyInput(form.amount)}
                 editable
-                onChangeText={(t) => setForm({...form, amount: t})}
+                onChangeText={(t) => setForm({...form, amount: cleanMoneyInput(t)})}
               />
             </View>
           </View>

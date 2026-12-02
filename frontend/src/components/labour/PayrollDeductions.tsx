@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
@@ -34,7 +35,7 @@ export function PayrollDeductions({projectId,start,end,value,onChange}:{projectI
     <ScrollView style={{maxHeight:360}} nestedScrollEnabled>{workers.map(worker=>{
       const current=value.find(row=>row.worker_id===worker.id);
       return <View key={worker.id} className="mt-4 border-t border-slate-100 pt-3"><Text className="font-semibold mb-3">{worker.name}</Text>
-        <FormField label="Deduction amount (LKR)" keyboardType="decimal-pad" value={amountText[worker.id]||''} onChangeText={text=>{setAmountText(previous=>({...previous,[worker.id]:text}));update(worker.id,{amount:text.trim()?Number(text):0});}}/>
+        <FormField label="Deduction amount (LKR)" keyboardType="decimal-pad" value={groupMoneyInput(amountText[worker.id]||'')} onChangeText={raw=>{const text=cleanMoneyInput(raw);setAmountText(previous=>({...previous,[worker.id]:text}));update(worker.id,{amount:text.trim()?Number(text):0});}}/>
         <FormField label="Deduction reason" value={current?.reason||''} onChangeText={reason=>update(worker.id,{reason})}/>
       </View>;
     })}</ScrollView>

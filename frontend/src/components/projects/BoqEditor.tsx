@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useState } from 'react';
 import { View, Text } from 'react-native';
 import { Button, FormField, FormModal, InlineNotice, Select } from '@/components/ui';
@@ -34,7 +35,7 @@ export function BoqEditor({ value, onChange, workers = [] }: { value: any; onCha
     if (group === 'items') { next.total_budget = nextRows.reduce((sum, item) => sum + Number(item.amount || 0), 0); next.items_count = Math.max(Number(value.items_count || 0), nextRows.length); }
     onChange(next); setEditing(null);
   };
-  const field = (label: string, key: string, numeric = false) => <FormField label={label} value={String(editing?.row[key] ?? '')} keyboardType={numeric ? 'decimal-pad' : 'default'} onChangeText={text => setEditing(old => old ? { ...old, row: { ...old.row, [key]: text } } : old)} />;
+  const field = (label: string, key: string, numeric = false, money = false) => <FormField label={label} value={money ? groupMoneyInput(editing?.row[key]) : String(editing?.row[key] ?? '')} keyboardType={numeric ? 'decimal-pad' : 'default'} onChangeText={text => setEditing(old => old ? { ...old, row: { ...old.row, [key]: money ? cleanMoneyInput(text) : text } } : old)} />;
   return <View className="gap-4 mt-4">
     <Text className="font-semibold text-brand-text dark:text-white">Editable BOQ details</Text>
     <Select value={group} onValueChange={next => { setGroup(next); setPage(0); setQuery(''); }} options={[{ value: 'items', label: 'Work items & phases' }, { value: 'materials', label: 'Material quantities & rates' }, { value: 'labour_rates', label: 'Labour trade daily rates' }, ...(workers.length ? [{ value: 'labour_overrides', label: 'Agreed project worker rates' }] : [])]} />
@@ -55,9 +56,9 @@ export function BoqEditor({ value, onChange, workers = [] }: { value: any; onCha
       {isWorkerRate ? <Select value={editing?.row.worker_id || ''} onValueChange={id => setEditing(old => old ? { ...old, row: { ...old.row, worker_id: id } } : old)} options={workers.map(worker => ({ value: worker.id, label: worker.name }))} placeholder="Choose an assigned worker" /> : field('Description / name', nameField)}
       {!isWorkerRate && field('Unit', 'unit')}
       {!isRate && field('Planned quantity', quantityField, true)}
-      {field(isRate ? 'Daily rate' : 'Unit rate', rateField, true)}
-      {group === 'labour_rates' && field('Overtime hourly rate (0 uses standard 1.5× rule)', 'ot_rate', true)}
-      {group === 'items' && <>{field('Phase', 'stage')}{field('Amount (including lump sums)', 'amount', true)}<Button label="Calculate quantity × rate" variant="ghost" onPress={() => setEditing(old => old ? { ...old, row: { ...old.row, amount: Math.round(Number(old.row.quantity) * Number(old.row.rate) * 100) / 100 } } : old)} /></>}
+      {field(isRate ? 'Daily rate' : 'Unit rate', rateField, true, true)}
+      {group === 'labour_rates' && field('Overtime hourly rate (0 uses standard 1.5× rule)', 'ot_rate', true, true)}
+      {group === 'items' && <>{field('Phase', 'stage')}{field('Amount (including lump sums)', 'amount', true, true)}<Button label="Calculate quantity × rate" variant="ghost" onPress={() => setEditing(old => old ? { ...old, row: { ...old.row, amount: Math.round(Number(old.row.quantity) * Number(old.row.rate) * 100) / 100 } } : old)} /></>}
     </FormModal>
   </View>;
 }

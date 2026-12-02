@@ -198,3 +198,23 @@ export function formatAmountLive(
   const rawNumber = parseAmount(formatted);
   return { formatted, rawNumber };
 }
+
+/**
+ * Money text inputs: show "100,000.50" while typing but keep the stored
+ * value clean ("100000.50") so existing Number()/parse code keeps working.
+ */
+export function cleanMoneyInput(text: string | number | null | undefined, maxDecimals = 2): string {
+  const raw = String(text ?? '').replace(/[^0-9.]/g, '');
+  const dot = raw.indexOf('.');
+  if (dot === -1) return raw;
+  return raw.slice(0, dot + 1) + raw.slice(dot + 1).replace(/\./g, '').slice(0, maxDecimals);
+}
+
+export function groupMoneyInput(value: string | number | null | undefined): string {
+  const clean = cleanMoneyInput(value, 20);
+  if (!clean) return '';
+  const dot = clean.indexOf('.');
+  const intPart = dot === -1 ? clean : clean.slice(0, dot);
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, THOUSANDS_SEPARATOR);
+  return dot === -1 ? grouped : `${grouped || '0'}.${clean.slice(dot + 1)}`;
+}

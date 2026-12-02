@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -59,8 +60,8 @@ const SuggestModal = ({ visible, order, onClose, onSubmit }: any) => {
           <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
             className="border border-gray-300 rounded-lg p-3 mb-4 text-brand-text"
             keyboardType="numeric"
-            value={price}
-            onChangeText={setPrice}
+            value={groupMoneyInput(price)}
+            onChangeText={t => setPrice(cleanMoneyInput(t))}
           />
 
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="font-semibold text-gray-700 mb-1">Notes to Admin</Text>
@@ -326,8 +327,8 @@ export default function AdminMaterialsOrdersIdPage() {
                     <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                       className="border border-gray-300 rounded-lg bg-white p-2 w-24 text-right text-brand-text font-bold"
                       keyboardType="numeric"
-                      value={unitPrice}
-                      onChangeText={setUnitPrice}
+                      value={groupMoneyInput(unitPrice)}
+                      onChangeText={t => setUnitPrice(cleanMoneyInput(t))}
                       placeholder="0.00"
                     />
                   </View>

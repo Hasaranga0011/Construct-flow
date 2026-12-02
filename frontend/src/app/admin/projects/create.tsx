@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { DateField } from '@/components/common/DateField';
 import { getApiUrl } from '../../../lib/apiUrl';
 import React, { useState, useEffect } from 'react';
@@ -574,8 +575,8 @@ export default function AdminProjectsCreatePage() {
                 keyboardType="numeric"
                 className="bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-gray-800 font-semibold"
                 placeholder="e.g. 25000000"
-                value={totalBudget}
-                onChangeText={setTotalBudget}
+                value={groupMoneyInput(totalBudget)}
+                onChangeText={t => setTotalBudget(cleanMoneyInput(t))}
               />
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-[11px] text-gray-400 mt-1">
                 {totalBudget && !isNaN(Number(totalBudget))

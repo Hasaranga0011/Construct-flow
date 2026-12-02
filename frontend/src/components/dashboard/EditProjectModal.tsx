@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { ModalViewport } from '../common/ModalViewport';
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Modal } from 'react-native';
@@ -146,8 +147,8 @@ export const EditProjectModal = ({ visible, onClose, project, onProjectUpdated }
             <View className="mb-6">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-semibold text-gray-700 mb-1">Total Budget (Rs.)</Text>
               <TextInput maxFontSizeMultiplier={1.3}
-                value={form.total_budget}
-                onChangeText={txt => setForm({ ...form, total_budget: txt })}
+                value={groupMoneyInput(form.total_budget)}
+                onChangeText={txt => setForm({ ...form, total_budget: cleanMoneyInput(txt) })}
                 className="w-full bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 text-brand-text outline-none focus:border-brand-orange transition-colors"
                 placeholder="0"
                 keyboardType="numeric"

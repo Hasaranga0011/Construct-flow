@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useCallback, useState } from 'react';
 import { BoqItemSelect } from './BoqItemSelect';
 import { View, Text, useWindowDimensions } from 'react-native';
@@ -98,7 +99,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
         {/* Amount and due date side by side on wide screens, stacked on phones. */}
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 16 : 0, alignItems: 'flex-start' }}>
           <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}>
-            <FormField label="Amount (LKR)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
+            <FormField label="Amount (LKR)" value={groupMoneyInput(amount)} onChangeText={t => setAmount(cleanMoneyInput(t))} keyboardType="decimal-pad" placeholder="0.00" />
             {Number(amount) > 0 && <Text className="text-xs text-slate-500 -mt-2 mb-4">{formatMoney(Number(amount))}</Text>}
           </View>
           {mode === 'payment' && <View className="mb-4" style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}><Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Payment due date</Text><DateField label="Payment due date" value={date} onChange={setDate} /></View>}

@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text } from 'react-native';
 import { api } from '@/services/api';
@@ -61,7 +62,7 @@ export function MaterialRequestReview({projectId = '',onChanged}: {projectId?: s
       <Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Assigned supplier</Text>
       <View className="mb-4"><Select value={supplier} onValueChange={setSupplier} placeholder="Choose an assigned supplier" options={data.suppliers.filter(item=>item.project_id===selected?.project_id).map(item=>({value:item.id,label:item.full_name}))}/></View>
       {selected&&!data.suppliers.some(item=>item.project_id===selected.project_id)&&<InlineNotice tone="info" message="Assign an approved supplier to this project before approving its material request."/>}
-      <FormField label="Unit price in LKR" value={price} onChangeText={setPrice} keyboardType="decimal-pad" placeholder="0.00" helperText="The unit price is multiplied by the requested quantity."/>
+      <FormField label="Unit price in LKR" value={groupMoneyInput(price)} onChangeText={t => setPrice(cleanMoneyInput(t))} keyboardType="decimal-pad" placeholder="0.00" helperText="The unit price is multiplied by the requested quantity."/>
       <Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Expected delivery date</Text><DateField label="Expected delivery date" value={date} onChange={setDate}/>
       <View className="mt-5 self-start"><Button label="Reject request" variant="danger" disabled={busy} onPress={()=>void review(false)}/></View>
     </FormModal>

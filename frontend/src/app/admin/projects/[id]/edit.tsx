@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { getApiUrl } from '../../../../lib/apiUrl';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform } from 'react-native';
@@ -221,8 +222,8 @@ export default function AdminProjectEditPage() {
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-600 mb-1">Budget (Rs.)</Text>
                 <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}
                   className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
-                  value={formData.total_budget}
-                  onChangeText={(t) => setFormData({...formData, total_budget: t})}
+                  value={groupMoneyInput(formData.total_budget)}
+                  onChangeText={(t) => setFormData({...formData, total_budget: cleanMoneyInput(t)})}
                   placeholder="e.g., 5000000"
                   keyboardType="numeric"
                 />

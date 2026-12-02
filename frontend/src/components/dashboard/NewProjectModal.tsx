@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { DateField } from '../common/DateField';
 import { getApiUrl } from '../../lib/apiUrl';
 import { useMapProvider } from '@/hooks/useMapProvider';
@@ -682,8 +683,8 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                       className="w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2 text-sm text-brand-text font-semibold focus:border-brand-orange"
                       placeholder="e.g. 25000000"
                       keyboardType="numeric"
-                      value={totalBudget}
-                      onChangeText={setTotalBudget}
+                      value={groupMoneyInput(totalBudget)}
+                      onChangeText={t => setTotalBudget(cleanMoneyInput(t))}
                     />
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-[10px] text-gray-500 mt-1">
                       {totalBudget && !isNaN(Number(totalBudget))

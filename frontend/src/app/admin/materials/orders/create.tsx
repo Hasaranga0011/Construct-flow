@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { BoqItemSelect } from '@/components/projects/BoqItemSelect';
 import { notify } from '@/utils/notify';
 import { validatePurchaseOrder } from '@/utils/procurement';
@@ -563,7 +564,7 @@ export default function AdminMaterialsOrdersCreatePage() {
               </View>
             </View>
 
-            <FormField label="Unit price in LKR" value={unitPrice} onChangeText={setUnitPrice} keyboardType="decimal-pad" placeholder="0.00" />
+            <FormField label="Unit price in LKR" value={groupMoneyInput(unitPrice)} onChangeText={t => setUnitPrice(cleanMoneyInput(t))} keyboardType="decimal-pad" placeholder="0.00" />
             <Text className="text-sm font-semibold text-brand-text mb-4">Order total: {formatMoney((Number(quantity) || 0) * (Number(unitPrice) || 0))}</Text>
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs font-semibold text-gray-500 uppercase mb-1">Expected Delivery Date</Text>
             <View className="mb-6"><DateField label="Expected delivery date" value={expectedDate} onChange={setExpectedDate} /></View>

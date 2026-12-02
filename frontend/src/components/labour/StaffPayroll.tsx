@@ -1,3 +1,4 @@
+import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -84,7 +85,7 @@ export default function StaffPayroll(){
     <Text className="text-sm font-semibold text-slate-700 mb-2">Employee</Text>
     <View className="mb-4"><Select value={employee} onValueChange={changeEmployee} disabled={peopleLoading||!!action||!!peopleError||!people.length} placeholder="Choose Project Manager or Site Manager" options={people.map(row=>({value:row.id,label:(row.full_name || 'Unnamed employee')+' · '+roleLabel(row.role)}))}/></View>
     {!!selected&&<View className="bg-slate-50 rounded-xl border border-slate-200 p-3 mb-4"><Text className="font-semibold text-brand-text">{selected.full_name}</Text><Text className="text-sm text-slate-500 mt-1">{roleLabel(selected.role)} · {projects.length} assigned project{projects.length===1?'':'s'}</Text></View>}
-    <FormField label="Fixed monthly salary (LKR)" placeholder="e.g. 75000.00" value={rate} onChangeText={setRate} editable={!!selected&&!action&&!peopleLoading} keyboardType="decimal-pad" helperText="Save this rate before generating a payslip. Changes apply to future payslips." error={rate.trim()&&(draftCents===null||draftCents<=0)?'Enter a positive amount with up to two decimal places.':undefined}/>
+    <FormField label="Fixed monthly salary (LKR)" placeholder="e.g. 75,000.00" value={groupMoneyInput(rate)} onChangeText={t => setRate(cleanMoneyInput(t))} editable={!!selected&&!action&&!peopleLoading} keyboardType="decimal-pad" helperText="Save this rate before generating a payslip. Changes apply to future payslips." error={rate.trim()&&(draftCents===null||draftCents<=0)?'Enter a positive amount with up to two decimal places.':undefined}/>
     <View className="self-start max-w-full"><Button label="Save monthly salary" loading={action==='save'} disabled={!!action||peopleLoading||!selected||draftCents===null||draftCents<=0||!unsaved||!!peopleError} onPress={()=>void saveRate()}/></View>
    </Card><Card>
     <View className="flex-row items-center gap-3 mb-4"><View className="bg-orange-50 p-3 rounded-xl"><Ionicons name="document-text-outline" size={22} color="#EA580C"/></View><View className="flex-1"><Text className="text-lg font-bold text-brand-text">Payslip details</Text><Text className="text-xs text-slate-500 mt-1">2. Select the month, project and any deductions</Text></View></View>
@@ -93,7 +94,7 @@ export default function StaffPayroll(){
     {!!selected&&!projects.length&&<InlineNotice tone="info" message="This employee has no assigned project. Assign a project in Users or Projects, then refresh."/>}
     <Text className="text-sm font-semibold text-slate-700 mb-2">Salary month</Text><DateField label="Salary month" disabled={!!action} value={month} onChange={value=>{if(value)setMonth(value.slice(0,7)+'-01');}}/>
     <Text className="text-xs text-slate-500 mt-2 mb-5">One full-calendar-month salary per employee, across all projects.</Text>
-    <FormField label="Deduction amount (LKR)" placeholder="0.00" value={deduction} onChangeText={setDeduction} editable={!action} keyboardType="decimal-pad" error={deduction.trim()&&(deductionCents===null||deductionCents>savedCents)?'Use up to two decimals; deductions cannot exceed the saved salary.':undefined}/>
+    <FormField label="Deduction amount (LKR)" placeholder="0.00" value={groupMoneyInput(deduction)} onChangeText={t => setDeduction(cleanMoneyInput(t))} editable={!action} keyboardType="decimal-pad" error={deduction.trim()&&(deductionCents===null||deductionCents>savedCents)?'Use up to two decimals; deductions cannot exceed the saved salary.':undefined}/>
     <FormField label="Deduction reason" placeholder="e.g. Salary advance already paid" value={reason} onChangeText={setReason} editable={!action} maxLength={500} helperText="Required when a deduction is entered. This reason appears on the payslip."/>
    </Card></View>
    <View className={wide?'w-80 min-w-0':'w-full min-w-0'}><Card>
