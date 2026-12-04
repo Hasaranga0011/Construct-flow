@@ -58,7 +58,8 @@ BEGIN
        IF FOUND THEN
          INSERT INTO public.notifications(user_id,target_role,project_id,title,message,type)
          VALUES(auth.uid(),'super_admin',p_project_id,'Budget '||threshold||'% Exceeded','Project commitments and actual spend reached '||threshold||'% of budget.','general');
-         IF manager IS NOT NULL THEN
+         -- skip a project manager whose profile no longer exists (deleted account)
+         IF manager IS NOT NULL AND EXISTS (SELECT 1 FROM public.profiles WHERE id = manager) THEN
            INSERT INTO public.notifications(user_id,target_user_id,target_role,project_id,title,message,type)
            VALUES(auth.uid(),manager,'pm',p_project_id,'Budget '||threshold||'% Exceeded','Project commitments and actual spend reached '||threshold||'% of budget.','general');
          END IF;
