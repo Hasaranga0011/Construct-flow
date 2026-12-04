@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 
-const CLOSED = new Set(['Completed', 'Cancelled', 'Archived']);
+const CLOSED = new Set(['completed', 'cancelled', 'archived']);
+const isClosed = (status: unknown) => CLOSED.has(String(status || '').trim().toLowerCase().replace(/\s+/g, '_'));
 
 /**
  * A site manager works on one active project at a time (enforced in the database).
@@ -23,7 +24,7 @@ export async function withSiteManagerAvailability<T extends { id: string | null 
     const { data: projects } = await supabase.from('projects').select('id,name,status').in('id', otherIds);
     const active = new Map<string, string>(
       (Array.isArray(projects) ? projects : [])
-        .filter(project => !CLOSED.has(String(project.status || '')))
+        .filter(project => !isClosed(project.status))
         .map(project => [String(project.id), String(project.name || 'another project')] as [string, string]),
     );
     return users.map(user => {

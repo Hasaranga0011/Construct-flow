@@ -88,13 +88,13 @@ BEGIN
   END IF;
   IF person IS NULL THEN RETURN NEW; END IF;
   -- Only check when the target project itself is active
-  IF EXISTS (SELECT 1 FROM public.projects WHERE id = NEW.project_id AND status IN ('Completed','Cancelled','Archived')) THEN
+  IF EXISTS (SELECT 1 FROM public.projects WHERE id = NEW.project_id AND lower(replace(coalesce(status,''),' ','_')) IN ('completed','cancelled','archived')) THEN
     RETURN NEW;
   END IF;
   PERFORM 1 FROM public.profiles WHERE id = person FOR UPDATE;
   SELECT p.name INTO other_name FROM public.projects p
   WHERE p.id <> NEW.project_id
-    AND coalesce(p.status,'') NOT IN ('Completed','Cancelled','Archived')
+    AND lower(replace(coalesce(p.status,''),' ','_')) NOT IN ('completed','cancelled','archived')
     AND (EXISTS (SELECT 1 FROM public.site_manager_sites s WHERE s.project_id = p.id AND s.site_manager_id = person)
       OR EXISTS (SELECT 1 FROM public.project_role_assignments a WHERE a.project_id = p.id AND a.user_id = person
                  AND lower(replace(a.role,' ','_')) IN ('site_manager','sitemanager')))
@@ -119,6 +119,6 @@ COMMIT;
 -- (the rule blocks new ones; fix any listed here by editing those projects).
 -- SELECT pr.full_name, string_agg(p.name, ', ') AS projects
 -- FROM public.site_manager_sites s
--- JOIN public.projects p ON p.id = s.project_id AND coalesce(p.status,'') NOT IN ('Completed','Cancelled','Archived')
+-- JOIN public.projects p ON p.id = s.project_id AND lower(replace(coalesce(p.status,''),' ','_')) NOT IN ('completed','cancelled','archived')
 -- JOIN public.profiles pr ON pr.id = s.site_manager_id
 -- GROUP BY pr.full_name HAVING count(DISTINCT p.id) > 1;
