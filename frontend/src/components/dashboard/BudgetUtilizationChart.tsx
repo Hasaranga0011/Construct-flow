@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { loadLiveProjects } from '@/services/dashboardData';
 import { HorizontalBarChart, HorizontalBarChartData } from '../common/HorizontalBarChart';
 import { useRouter } from 'expo-router';
 import { api } from '../../services/api';
@@ -12,18 +13,8 @@ export const BudgetUtilizationChart = () => {
 
   const loadData = async () => {
     try {
-      const { data: projData, error } = await supabase
-        .from('projects')
-        .select('id, name, location, total_budget, spent_cost')
-        .eq('status', 'active');
-
-      if (error) throw error;
-
-      // Filter out test projects and ensure valid name and id
-      const activeProjects = (projData || []).filter(
-        (p): p is { id: string; name: string; location: string | null; total_budget: number | null; spent_cost: number | null } =>
-          Boolean(p.id && p.name && !p.name.toLowerCase().includes('test'))
-      );
+      // Live projects only (not completed, cancelled, archived or test).
+      const activeProjects = (await loadLiveProjects()).filter(p => p.id && p.name);
 
       // Count occurrences of each name to handle duplicates
       const nameCounts = activeProjects.reduce((acc, p) => {
@@ -70,7 +61,8 @@ export const BudgetUtilizationChart = () => {
           value: percent,
           color: fill,
           tooltipTitle: label,
-          tooltipSubtitle: `Spent ${spentText} of ${budgetText}`,
+          // Budget used next to work done: spending far ahead of progress is an early overrun warning.
+          tooltipSubtitle: `Spent ${spentText} of ${budgetText} · work done ${Math.round(Number(p.completion_percentage) || 0)}%`,
         };
       }).sort((a, b) => b.value - a.value);
 

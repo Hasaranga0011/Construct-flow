@@ -445,11 +445,14 @@ def get_insights(
     projects = [p for p in raw_projects if not is_test_project(p)]
     project_ids = [p["id"] for p in projects]
 
-    total   = len(projects)
-    active  = sum(1 for p in projects if str(p.get("status") or "").lower() in ("active", "in progress"))
-    done    = sum(1 for p in projects if str(p.get("status") or "").lower() == "completed")
+    # Archived and cancelled projects are not part of the current portfolio.
+    status_of = lambda p: str(p.get("status") or "").strip().lower()
+    portfolio = [p for p in projects if status_of(p) not in ("archived", "cancelled", "canceled")]
+    total   = len(portfolio)
+    done    = sum(1 for p in portfolio if status_of(p) in ("completed", "done"))
+    active  = total - done
     on_budget = sum(
-        1 for p in projects
+        1 for p in portfolio
         if float(p.get("spent_cost") or 0) <= float(p.get("total_budget") or 0)
     )
 

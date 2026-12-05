@@ -4,6 +4,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, Pressable, ActivityIndicator } from 'react-native';
+import { isLiveProject } from '@/services/dashboardData';
 import { supabase } from '../../lib/supabase';
 import { EditProjectModal } from './EditProjectModal';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -107,10 +108,10 @@ export const ActiveProjectsTable = ({ refreshTrigger = 0, searchQuery = '', pmId
           return;
         }
 
-        let query = supabase
+        // Live projects (not completed, cancelled, archived or test), the same rule as the stat cards.
+        let query = (supabase as any)
           .from('projects')
-          .select('id, name, location, status, image_url, images, start_date, end_date, total_budget, spent_cost, completion_percentage, pm_id, client_id, created_at')
-          .in('status', ['active', 'Active', 'In Progress', 'in progress'])
+          .select('id, name, location, status, is_test, image_url, images, start_date, end_date, total_budget, spent_cost, completion_percentage, pm_id, client_id, created_at')
           .order('created_at', { ascending: false });
 
         if (pmId) {
@@ -120,7 +121,7 @@ export const ActiveProjectsTable = ({ refreshTrigger = 0, searchQuery = '', pmId
         const { data: projectsData, error } = await query;
         if (error) throw error;
 
-        const finalProjects = projectsData || [];
+        const finalProjects = (projectsData || []).filter((p: any) => isLiveProject(p));
 
         // Progress comes from projects.completion_percentage, which the database keeps as the
         // budget-weighted milestone progress (same figure the project page and delay risk use).

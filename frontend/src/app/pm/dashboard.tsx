@@ -19,6 +19,7 @@ import { AnimatedCard } from '../../components/common/AnimatedCard';
 import { useRealtimeStats } from '../../hooks/useRealtimeStats';
 import { useResponsive } from '../../hooks/useResponsive';
 import { todayKey } from '@/services/workerData';
+import { loadLiveProjects } from '@/services/dashboardData';
 
 export default function DashboardScreen() {
   const { isMobile } = useResponsive();
@@ -28,6 +29,7 @@ export default function DashboardScreen() {
     workersOnSite: 0,
     lowStockAlerts: 0,
     totalBudget: 0,
+    totalSpent: 0,
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -46,24 +48,15 @@ export default function DashboardScreen() {
       const userId = sessionData.session.user.id;
       setCurrentUserId(userId);
 
-      // Fetch PM's projects directly via pm_id foreign key
-      const projectsReq = await supabase
-        .from('projects')
-        .select('id, status, total_budget')
-        .eq('pm_id', userId);
+      // This PM's live projects (not completed, cancelled, archived or test), same rule as the charts.
+      const liveProjects = await loadLiveProjects(userId);
+      const assignedProjectIds = liveProjects.map(p => p.id);
 
-      if (projectsReq.error) throw projectsReq.error;
-      const assignedProjectIds = projectsReq.data?.map(p => p.id) || [];
-
-      let totalBudget = 0;
-      let activeProjectsCount = 0;
+      const activeProjectsCount = liveProjects.length;
+      const totalBudget = liveProjects.reduce((sum, item) => sum + (Number(item.total_budget) || 0), 0);
+      const totalSpent = liveProjects.reduce((sum, item) => sum + (Number(item.spent_cost) || 0), 0);
       let lowStockAlerts = 0;
       let labourCount = 0;
-
-      if (projectsReq.data) {
-        activeProjectsCount = projectsReq.data.filter(p => ['active', 'in progress', 'ongoing'].includes(String(p.status).toLowerCase())).length;
-        totalBudget = projectsReq.data.reduce((sum, item) => sum + (Number(item.total_budget ?? (item as any).estimated_cost) || 0), 0);
-      }
 
       if (assignedProjectIds.length > 0) {
         const sites = await supabase.from('sites').select('id').in('project_id', assignedProjectIds);
@@ -84,6 +77,7 @@ export default function DashboardScreen() {
         workersOnSite: labourCount,
         lowStockAlerts: lowStockAlerts,
         totalBudget: totalBudget,
+        totalSpent: totalSpent,
       });
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to load dashboard data.');
@@ -196,9 +190,10 @@ export default function DashboardScreen() {
             </AnimatedCard>
             <AnimatedCard delay={400} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
               <StatCard onPress={() => router.push('/pm/projects')} 
-                label="Total Budget"
-                value={formatCurrency(stats.totalBudget)}
-                indicatorText="Approved estimates"
+                label="Budget Used"
+                value={formatCurrency(stats.totalSpent)}
+                indicatorText={stats.totalBudget > 0 ? `${Math.round(stats.totalSpent / stats.totalBudget * 100)}% of ${formatCurrency(stats.totalBudget)} budgets` : 'No active budgets'}
+                indicatorType={stats.totalBudget > 0 && stats.totalSpent > stats.totalBudget ? 'danger' : 'neutral'}
                 colorScheme="purple"
                 fullWidth
               />

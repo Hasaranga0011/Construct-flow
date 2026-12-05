@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, Pressable, ActivityIndicator } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { supabase } from '../../lib/supabase';
+import { loadLiveProjects, loadSpendEvents, type SpendEvent } from '@/services/dashboardData';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -10,8 +11,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
   const [loading, setLoading] = useState(true);
   const [projects, setProjects] = useState<any[]>([]);
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
+  const [spend, setSpend] = useState<SpendEvent[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
   const [showForecast, setShowForecast] = useState(true);
 
@@ -20,40 +20,11 @@ export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) { setLoading(false); return; }
 
-      // 1. Fetch active projects
-      let projectQuery = supabase
-        .from('projects')
-        .select('id, name, total_budget, start_date, end_date')
-        .neq('status', 'Cancelled');
-      if (pmId) projectQuery = projectQuery.eq('pm_id', pmId);
-      const { data: projData, error: pErr } = await projectQuery;
-      if (pErr) throw pErr;
-
-      const pList = projData || [];
+      // Live projects only (not completed, cancelled, archived or test), as on every other card.
+      const pList = await loadLiveProjects(pmId);
       setProjects(pList);
-
-      if (pList.length === 0) {
-        setLoading(false);
-        return;
-      }
-
-      const projectIds = pList.map(p => p.id);
-
-      // 2 & 3. Fetch expenses and purchase orders in parallel
-      const [{ data: expData }, { data: poData }] = await Promise.all([
-        supabase
-          .from('project_expenses')
-          .select('project_id, amount, expense_date')
-          .in('project_id', projectIds),
-        supabase
-          .from('purchase_orders')
-          .select('project_id, total_price, created_at')
-          .in('project_id', projectIds)
-          .in('status', ['Delivered', 'Received']),
-      ]);
-
-      setExpenses(expData || []);
-      setPurchaseOrders(poData || []);
+      // Actual cost uses the same rule as the project's spent cost: received orders, paid wages, expenses.
+      setSpend(await loadSpendEvents(pList.map(p => p.id)));
     } catch (err) {
       console.warn('CostTimelineChart: failed to load data', err);
     } finally {
@@ -145,25 +116,15 @@ export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
     });
 
     // Allocate actuals
-    const relevantExpenses = selectedProjectId === 'ALL' ? expenses : expenses.filter(e => e.project_id === selectedProjectId);
-    const relevantPOs = selectedProjectId === 'ALL' ? purchaseOrders : purchaseOrders.filter(po => po.project_id === selectedProjectId);
-
-    relevantExpenses.forEach(e => {
-      if (!e.expense_date) return;
-      const d = new Date(e.expense_date);
-      const b = buckets.find(b => b.year === d.getFullYear() && b.month === d.getMonth());
-      if (b) b.actual += (Number(e.amount) || 0) / 1_000_000;
-    });
-
-    relevantPOs.forEach(po => {
-      if (!po.created_at) return;
-      const d = new Date(po.created_at);
-      const b = buckets.find(b => b.year === d.getFullYear() && b.month === d.getMonth());
-      if (b) b.actual += (Number(po.total_price) || 0) / 1_000_000;
+    const relevant = selectedProjectId === 'ALL' ? spend : spend.filter(e => e.project_id === selectedProjectId);
+    relevant.forEach(e => {
+      const [y, m] = e.date.split('-').map(Number);
+      const b = buckets.find(b => b.year === y && b.month === m - 1);
+      if (b) b.actual += e.amount / 1_000_000;
     });
 
     return buckets;
-  }, [projects, expenses, purchaseOrders, selectedProjectId]);
+  }, [projects, spend, selectedProjectId]);
 
   if (loading) {
     return (

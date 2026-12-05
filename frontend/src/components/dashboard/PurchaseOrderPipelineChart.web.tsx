@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { loadLiveProjects } from '@/services/dashboardData';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -23,14 +24,16 @@ export const PurchaseOrderPipelineChart = () => {
 
   const loadData = async () => {
     try {
+      // Live projects only (not completed, cancelled, archived or test).
+      const live = new Set((await loadLiveProjects()).map(p => p.id));
       const { data: poData, error } = await supabase
         .from('purchase_orders')
-        .select('status');
+        .select('status, project_id');
 
       if (error) throw error;
 
       const counts: Record<string, number> = {};
-      (poData || []).forEach(po => {
+      (poData || []).filter(row => row.project_id && live.has(row.project_id)).forEach(po => {
         const s = po.status || 'Unknown';
         counts[s] = (counts[s] || 0) + 1;
       });
@@ -90,7 +93,7 @@ export const PurchaseOrderPipelineChart = () => {
   return (
     <View className="bg-white dark:bg-slate-900 rounded-2xl p-5 md:p-6 shadow-sm border border-slate-200 dark:border-slate-700 flex-1 min-h-[300px]">
       <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-brand-text dark:text-slate-100 mb-1">Purchase Order Pipeline</Text>
-      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs mb-6">Distribution of POs by status across all projects</Text>
+      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs mb-6">Purchase orders of active projects by status</Text>
 
       <View className="flex-1 min-h-[200px]">
         {/* @ts-ignore */}

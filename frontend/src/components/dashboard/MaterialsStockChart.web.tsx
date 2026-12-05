@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { supabase } from '../../lib/supabase';
+import { loadLiveProjects } from '@/services/dashboardData';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
@@ -12,9 +13,11 @@ export const MaterialsStockChart = () => {
 
   const loadData = async () => {
     try {
+      // Live projects only (not completed, cancelled, archived or test).
+      const live = new Set((await loadLiveProjects()).map(p => p.id));
       const { data: matData, error } = await supabase
         .from('materials')
-        .select('current_stock, minimum_threshold');
+        .select('current_stock, minimum_threshold, project_id');
 
       if (error) throw error;
 
@@ -22,7 +25,7 @@ export const MaterialsStockChart = () => {
       let lowStock = 0;
       let outOfStock = 0;
 
-      (matData || []).forEach(m => {
+      (matData || []).filter(row => row.project_id && live.has(row.project_id)).forEach(m => {
         const qty = m.current_stock || 0;
         const threshold = m.minimum_threshold || 1;
         if (qty === 0) {
@@ -84,7 +87,7 @@ export const MaterialsStockChart = () => {
   return (
     <View className="bg-white dark:bg-slate-900 rounded-2xl p-5 md:p-6 shadow-sm border border-slate-200 dark:border-slate-700 flex-1 min-h-[300px]">
       <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-brand-text dark:text-slate-100 mb-1">Materials Stock Health</Text>
-      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs mb-2">Global inventory status across all items</Text>
+      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs mb-2">Stock status of active projects</Text>
 
       <View className="flex-1 min-h-[200px]">
         {/* @ts-ignore */}

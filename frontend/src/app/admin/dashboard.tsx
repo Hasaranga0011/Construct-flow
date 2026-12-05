@@ -21,6 +21,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { useRealtimeStats } from '../../hooks/useRealtimeStats';
 import { LoadingState, ErrorState } from '@/components/ui';
 import { todayKey } from '@/services/workerData';
+import { loadLiveProjects } from '@/services/dashboardData';
 
 export default function DashboardScreen() {
   const { isMobile } = useResponsive();
@@ -30,6 +31,7 @@ export default function DashboardScreen() {
     workersOnSite: 0,
     lowStockAlerts: 0,
     totalBudget: 0,
+    totalSpent: 0,
   });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -47,28 +49,29 @@ export default function DashboardScreen() {
       // Keep today's attendance aligned with the Sri Lankan workday.
       const todayDates = [todayKey()];
 
-      const [projectsReq, labourReq, materialsReq] = await Promise.all([
-        supabase.from('projects').select('id, name, total_budget, status'),
+      const [liveProjects, labourReq, materialsReq] = await Promise.all([
+        loadLiveProjects(),
         supabase.from('attendance').select('id', { count: 'exact', head: true }).in('date', todayDates).not('check_in_time', 'is', null).is('check_out_time', null),
-        supabase.from('materials').select('current_stock, minimum_threshold'),
+        supabase.from('materials').select('project_id, current_stock, minimum_threshold'),
       ]);
-      for (const response of [projectsReq, labourReq, materialsReq]) if (response.error) throw response.error;
+      for (const response of [labourReq, materialsReq]) if (response.error) throw response.error;
 
-      const allProj = projectsReq.data || [];
-
-      const activeProj = allProj.filter(p => ['active', 'Active', 'In Progress', 'in progress'].includes(p.status || ''));
+      // Live projects: not completed, cancelled, archived or test (same rule as the charts).
+      const activeProj = liveProjects;
+      const liveIds = new Set(activeProj.map(p => p.id));
       const totalBudget = activeProj.reduce((sum, item) => sum + (Number(item.total_budget) || 0), 0);
+      const totalSpent = activeProj.reduce((sum, item) => sum + (Number(item.spent_cost) || 0), 0);
 
-      let lowStockCount = 0;
-      if (materialsReq.data) {
-        lowStockCount = materialsReq.data.filter(m => (m.current_stock || 0) < (m.minimum_threshold || 0)).length;
-      }
+      // Low stock only counts materials of live projects.
+      const lowStockCount = (materialsReq.data || [])
+        .filter(m => m.project_id && liveIds.has(m.project_id) && (m.current_stock || 0) < (m.minimum_threshold || 0)).length;
 
       setStats({
         activeProjects: activeProj.length,
         workersOnSite: labourReq.count || 0,
         lowStockAlerts: lowStockCount,
         totalBudget: totalBudget,
+        totalSpent: totalSpent,
       });
     } catch (error) {
       setLoadError('Dashboard data could not be loaded. Please try again.');
@@ -98,7 +101,7 @@ export default function DashboardScreen() {
   const formatCurrency = (amount: number) => {
     if (amount >= 1000000) return `Rs. ${(amount / 1000000).toFixed(1)}M`;
     if (amount >= 1000) return `Rs. ${(amount / 1000).toFixed(1)}K`;
-    return `Rs. ${amount}`;
+    return `Rs. ${Math.round(amount)}`;
   };
 
   return (
@@ -169,9 +172,10 @@ export default function DashboardScreen() {
             </AnimatedCard>
             <AnimatedCard delay={400} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
               <StatCard onPress={() => router.push('/admin/reports/projects')} 
-                label="Total Budget"
-                value={formatCurrency(stats.totalBudget)}
-                indicatorText="Approved estimates"
+                label="Budget Used"
+                value={formatCurrency(stats.totalSpent)}
+                indicatorText={stats.totalBudget > 0 ? `${Math.round(stats.totalSpent / stats.totalBudget * 100)}% of ${formatCurrency(stats.totalBudget)} active budgets` : 'No active budgets'}
+                indicatorType={stats.totalBudget > 0 && stats.totalSpent > stats.totalBudget ? 'danger' : 'neutral'}
                 colorScheme="purple"
                 fullWidth
               />

@@ -111,7 +111,11 @@ export default function ClientDashboardPage() {
 
         if (projectError) throw projectError;
 
-        const clientProjects = (projectData || []) as Project[];
+        // Archived, cancelled and test projects are not part of the client's current portfolio.
+        const clientProjects = ((projectData || []) as Project[]).filter(p => {
+          const status = String(p.status || '').trim().toLowerCase();
+          return !['archived', 'cancelled', 'canceled'].includes(status);
+        });
         const projectIds = clientProjects.map(project => project.id);
 
         if (projectIds.length === 0) {
