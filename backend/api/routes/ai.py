@@ -336,10 +336,13 @@ def predict_cost(
         location_note += ' Review required: ' + '; '.join(hybrid_res['prediction_warnings']) + '. Prediction range is unavailable outside training coverage.'
     try:
         db = client_for_token(current_user["token"])
-        proj_res = db.table("projects").select("id, location, status").ilike("location", f"%{canonical_district}%").execute()
-        matches = proj_res.data or []
-        if len(matches) >= 2:
-            location_note += f" ({len(matches)} active projects located in {canonical_district})"
+        proj_res = db.table("projects").select("id, location, status, is_test").ilike("location", f"%{canonical_district}%").execute()
+        # Count only live projects: completed, cancelled, archived and test projects are not "active".
+        closed = {"completed", "cancelled", "canceled", "archived"}
+        matches = [p for p in proj_res.data or []
+                   if not p.get("is_test") and str(p.get("status") or "").strip().lower() not in closed]
+        if matches:
+            location_note += f" ({len(matches)} active project{'s' if len(matches) != 1 else ''} located in {canonical_district})"
     except Exception:
         pass
 
