@@ -26,6 +26,10 @@ DECLARE
   v_progress jsonb := '[]'::jsonb;
   v_photo text;
   v_saved jsonb;
+  -- A field sent as JSON null (for example no materials) is treated as an empty list.
+  v_materials jsonb := CASE WHEN jsonb_typeof(p_report->'materials_used')='array' THEN p_report->'materials_used' ELSE '[]'::jsonb END;
+  v_photos jsonb := CASE WHEN jsonb_typeof(p_report->'photos')='array' THEN p_report->'photos' ELSE '[]'::jsonb END;
+  v_milestones jsonb := CASE WHEN jsonb_typeof(p_report->'milestone_progress')='array' THEN p_report->'milestone_progress' ELSE '[]'::jsonb END;
 BEGIN
   IF v_project IS NULL THEN RAISE EXCEPTION 'Project is required'; END IF;
   IF NOT coalesce(public.cf_can_record_expense(v_project), false) THEN
@@ -36,7 +40,7 @@ BEGIN
   -- 1. Stock used: add up each stock item (the same material may be listed twice) and check it first.
   FOR v_item IN
     SELECT (value->>'material_id')::uuid AS material_id, sum((value->>'qty')::numeric) AS qty
-    FROM jsonb_array_elements(coalesce(p_report->'materials_used','[]'::jsonb))
+    FROM jsonb_array_elements(v_materials)
     WHERE nullif(value->>'material_id','') IS NOT NULL
     GROUP BY 1
   LOOP
@@ -51,7 +55,7 @@ BEGIN
   END LOOP;
 
   -- 2. Milestone progress reached today.
-  FOR v_entry IN SELECT value FROM jsonb_array_elements(coalesce(p_report->'milestone_progress','[]'::jsonb)) LOOP
+  FOR v_entry IN SELECT value FROM jsonb_array_elements(v_milestones) LOOP
     v_mid := nullif(v_entry->>'milestone_id','')::uuid;
     IF v_mid IS NULL THEN RAISE EXCEPTION 'Select the milestone for each progress entry'; END IF;
     IF v_progress @> jsonb_build_array(jsonb_build_object('milestone_id', v_mid::text)) THEN
@@ -81,7 +85,7 @@ BEGIN
         actual_date = CASE WHEN v_pct >= 100 THEN v_date ELSE actual_date END
     WHERE id = v_mid;
 
-    FOR v_photo IN SELECT DISTINCT value FROM jsonb_array_elements_text(coalesce(p_report->'photos','[]'::jsonb)) LOOP
+    FOR v_photo IN SELECT DISTINCT value FROM jsonb_array_elements_text(v_photos) LOOP
       IF v_photo ~ '^https://' THEN
         INSERT INTO public.milestone_media(milestone_id,url,media_url,media_type,uploaded_by)
         SELECT v_mid, v_photo, v_photo, 'photo', auth.uid()
@@ -102,8 +106,8 @@ BEGIN
     v_date,
     p_report->>'work_completed',
     nullif(p_report->>'workers_present_count','')::int,
-    p_report->'materials_used',
-    coalesce(ARRAY(SELECT jsonb_array_elements_text(coalesce(p_report->'photos','[]'::jsonb))), '{}'::text[]),
+    CASE WHEN jsonb_array_length(v_materials) > 0 THEN v_materials END,
+    coalesce(ARRAY(SELECT jsonb_array_elements_text(v_photos)), '{}'::text[]),
     p_report->>'blockers',
     v_progress
   )
