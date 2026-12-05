@@ -19,7 +19,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { formatMoney } from '../../utils/format';
 import { downloadBoqTemplateXlsx } from '../../utils/boqDownload';
 import { getFreshAccessToken } from '../../services/api';
-import { EditableMilestone, recalculateScheduleFromStart, seedMilestonesFromBoq, isValidYMD, addDaysToYMD, getTodayYMD } from '../../utils/boqSchedule';
+import { MAX_DURATION_DAYS, EditableMilestone, recalculateScheduleFromStart, seedMilestonesFromBoq, isValidYMD, addDaysToYMD, getTodayYMD } from '../../utils/boqSchedule';
 
 type NewProjectModalProps = {
   visible: boolean;
@@ -116,7 +116,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
   };
 
   const updateMilestoneDuration = (index: number, daysStr: string) => {
-    const days = Math.max(1, parseInt(daysStr.replace(/[^0-9]/g, ''), 10) || 1);
+    const days = Math.min(MAX_DURATION_DAYS, Math.max(1, parseInt(daysStr.replace(/[^0-9]/g, '').slice(0, 4), 10) || 1));
     const copy = [...milestones];
     copy[index] = { ...copy[index], duration_days: days };
     const baseStart = isValidYMD(startDate) ? startDate : getTodayYMD();
@@ -1087,6 +1087,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                           placeholder="21"
                           className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-xs font-semibold text-gray-800"
                           value={String(ms.duration_days || '')}
+                          maxLength={4}
                           onChangeText={(val) => updateMilestoneDuration(index, val)}
                         />
                       </View>

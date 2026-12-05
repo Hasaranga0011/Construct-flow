@@ -15,11 +15,22 @@ export function isValidYMD(value?: string | null): boolean {
   return !isNaN(d.getTime());
 }
 
+/** Longest milestone or project step accepted from typing (10 years). */
+export const MAX_DURATION_DAYS = 3650;
+
+export function clampDurationDays(days: unknown, fallback = 21): number {
+  const n = Math.round(Number(days));
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(MAX_DURATION_DAYS, n);
+}
+
 export function addDaysToYMD(baseYMD: string, days: number): string {
-  const [y, m, d] = baseYMD.split('-').map(Number);
+  const base = isValidYMD(baseYMD) ? baseYMD.trim() : getTodayYMD();
+  const [y, m, d] = base.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  dt.setUTCDate(dt.getUTCDate() + Math.max(1, Math.round(days)));
-  return dt.toISOString().split('T')[0];
+  dt.setUTCDate(dt.getUTCDate() + clampDurationDays(days, 1));
+  // Never throw "Invalid time value" while the user is still typing a date or a number.
+  return isNaN(dt.getTime()) ? base : dt.toISOString().split('T')[0];
 }
 
 export function getTodayYMD(): string {
@@ -46,7 +57,7 @@ export function recalculateScheduleFromStart(
 
   let cursor = validStart;
   const updated = milestones.map((m) => {
-    const dur = Number(m.duration_days) > 0 ? Math.round(Number(m.duration_days)) : 21;
+    const dur = clampDurationDays(m.duration_days, 21);
     cursor = addDaysToYMD(cursor, dur);
     return {
       ...m,
@@ -75,7 +86,7 @@ export function seedMilestonesFromBoq(
     title: String(m.title || '').trim(),
     boq_stage: String(m.boq_stage || m.title || '').trim(),
     description: String(m.description || '').trim(),
-    duration_days: Number(m.duration_days) > 0 ? Math.round(Number(m.duration_days)) : 21,
+    duration_days: clampDurationDays(m.duration_days, 21),
     due_date: '',
     allocated_budget: Number(m.allocated_budget) > 0 ? Number(m.allocated_budget) : undefined,
   }));
