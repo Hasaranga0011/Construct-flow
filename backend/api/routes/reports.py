@@ -60,6 +60,12 @@ def _slip_amount(slip: Dict[str, Any]) -> float:
     return 0.0
 
 
+def _pct(value) -> str:
+    """Percentage for exports, or a dash when it is not recorded."""
+    number = _number(value)
+    return "—" if number is None else f"{number:.0f}%"
+
+
 def _matches(search: Optional[str], *values) -> bool:
     term = (search or "").strip().lower()
     return not term or term in " ".join(str(v or "") for v in values).lower()
@@ -193,6 +199,11 @@ def get_management_report(
         if normalize_role(current_user.get("role")) == "pm":
             project_filters["pm_id"] = [current_user["id"]]
         all_projects = _report_rows(client, "projects", filters=project_filters)
+        # Test projects never appear in management reports. Archived projects are left out of the
+        # current portfolio unless they are chosen by name or the "archived" status is requested.
+        wants_archived = bool(req_project_ids) or (isinstance(status_str, str) and status_str.strip().lower() == "archived")
+        all_projects = [p for p in all_projects if not p.get("is_test")
+                        and (wants_archived or str(p.get("status") or "").strip().lower() != "archived")]
         allowed_ids = {row["id"] for row in all_projects}
         scope = {"project_id": list(allowed_ids)}
         # Bounded shared pool overlaps independent database reads; source failures still fail the report.
@@ -358,7 +369,7 @@ def export_reports(
         }
 
         if breakdown == "combined":
-            headers = ["Project Name", "Status", "Budget (LKR)", "Spent (LKR)", "Remaining (LKR)", "Planned Finish"]
+            headers = ["Project Name", "Status", "Work done (%)", "Budget used (%)", "Budget (LKR)", "Spent (LKR)", "Remaining (LKR)", "Planned Finish"]
             rows = []
             for p in projects_list:
                 b = float(p.get("total_budget") or 0)
@@ -366,18 +377,20 @@ def export_reports(
                 rows.append([
                     p.get("name", "—"),
                     p.get("status", "—"),
+                    _pct(p.get("completion_percentage")),
+                    _pct(s / b * 100 if b > 0 else None),
                     b,
                     s,
                     b - s,
                     format_date_str(p.get("end_date")),
                 ])
-            subtotals = ["Total Combined", "—", total_budget, total_spent, total_budget - total_spent, "—"]
+            subtotals = ["Total Combined", "—", "—", _pct(total_spent / total_budget * 100 if total_budget > 0 else None), total_budget, total_spent, total_budget - total_spent, "—"]
             sections.append({
                 "project_name": "All Projects Combined",
                 "headers": headers,
                 "rows": rows,
                 "subtotals": subtotals,
-                "currency_cols": [2, 3, 4],
+                "currency_cols": [4, 5, 6],
             })
         else:
             for p in projects_list:
@@ -389,6 +402,8 @@ def export_reports(
                     ["Location", p.get("location", "—")],
                     ["Start Date", format_date_str(p.get("start_date"))],
                     ["Planned Finish", format_date_str(p.get("end_date"))],
+                    ["Work done (milestone progress)", _pct(p.get("completion_percentage"))],
+                    ["Budget used", _pct(s / b * 100 if b > 0 else None)],
                     ["Total Budget", b],
                     ["Recorded Spend", s],
                     ["Remaining Balance", b - s],
@@ -457,7 +472,7 @@ def export_reports(
             "Total Slips": len(slips),
             "Total Payroll": format_lkr(total_p),
             "Paid Slips": sum(1 for s in slips if str(s.get("status") or "").lower() == "paid"),
-            "Pending Slips": sum(1 for s in slips if str(s.get("status") or "").lower() == "pending"),
+            "Pending Slips": sum(1 for s in slips if str(s.get("status") or "").lower() in ("pending", "draft")),
         }
 
         headers = ["Worker", "Project", "Period Start", "Period End", "Status", "Amount (LKR)"]
@@ -495,7 +510,8 @@ def export_reports(
         })
 
     # Generate format output
-    filename_base = f"ConstructFlow_{report_type}_{datetime.now(COLOMBO_TZ).strftime('%Y%m%d_%H%M')}"
+    safe_report_type = "".join(ch for ch in str(report_type) if ch.isalnum() or ch in ("-", "_")) or "report"
+    filename_base = f"ConstructFlow_{safe_report_type}_{datetime.now(COLOMBO_TZ).strftime('%Y%m%d_%H%M')}"
 
     if format == "pdf":
         file_bytes = generate_pdf_report(title, filters_desc, sections, {"metrics": summary_metrics})

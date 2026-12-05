@@ -19,7 +19,8 @@ export function dateKey(value: unknown): string | null {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === key ? key : null;
 }
 export const monthKey = (value: unknown) => dateKey(value)?.slice(0, 7) ?? null;
-export const amount = (row: ReportRow) => numeric(row.total_amount ?? row.total_payout);
+// Salary slips store the amount as total_amount (older slips: total_pay).
+export const amount = (row: ReportRow) => numeric(row.total_amount ?? row.total_pay ?? row.total_payout);
 export const overtime = (row: ReportRow) => numeric(row.total_overtime_hours ?? row.overtime_hours);
 // Report rows are grouped by project; site_id is only a fallback for legacy rows.
 export const siteId = (row: ReportRow) => text(row.project_id ?? row.site_id, '');
@@ -33,10 +34,20 @@ export const overBudget = (row: ReportRow) => {
   return budget !== null && spent !== null && spent > budget;
 };
 export const overdueProject = (row: ReportRow, today = localDay()) => !closedProject(row) && !!dateKey(row.end_date) && dateKey(row.end_date)! < today;
+// Cost performance: budget used well ahead of work done is an early sign of an overrun.
+export const budgetUsedPct = (row: ReportRow) => {
+  const budget = numeric(row.total_budget), spent = numeric(row.spent_cost);
+  return budget === null || spent === null || budget <= 0 ? null : spent / budget * 100;
+};
+export const spendingAhead = (row: ReportRow) => {
+  const used = budgetUsedPct(row), done = numeric(row.completion_percentage);
+  return !closedProject(row) && used !== null && done !== null && used >= 10 && used > done + 15;
+};
 export const projectFlags = (row: ReportRow, today = localDay()) => {
   const flags = [];
   if (overBudget(row)) flags.push('Over budget');
   if (overdueProject(row, today)) flags.push('Overdue');
+  if (spendingAhead(row)) flags.push('Spending ahead of progress');
   if (numeric(row.total_budget) === null || numeric(row.spent_cost) === null) flags.push('Missing cost data');
   if (!closedProject(row) && !dateKey(row.end_date)) flags.push('Missing end date');
   if (!closedProject(row) && !row.pm_id) flags.push('No project manager');
@@ -55,7 +66,8 @@ export const stockFlag = (row: ReportRow) => {
   if (minimum === null) return 'Missing threshold';
   return current < minimum ? 'Low stock' : 'Within threshold';
 };
-export const openOrder = (row: ReportRow) => ['pending', 'pending delivery', 'confirmed', 'approved', 'processing', 'shipped', 'in transit'].includes(status(row.status));
+// Orders still waiting for the supplier to deliver (a supplier counter-offer is still open too).
+export const openOrder = (row: ReportRow) => ['pending', 'pending delivery', 'confirmed', 'approved', 'processing', 'shipped', 'in transit', 'suggested'].includes(status(row.status));
 export const lateOrder = (row: ReportRow, today = localDay()) => openOrder(row) && !!dateKey(row.expected_date) && dateKey(row.expected_date)! < today;
 export const orderValue = (row: ReportRow) => {
   const total = numeric(row.total_price);

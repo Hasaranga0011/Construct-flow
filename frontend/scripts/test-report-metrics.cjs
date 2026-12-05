@@ -51,4 +51,12 @@ test('CSV escapes quotes and neutralizes spreadsheet formulas', () => {
   const output=m.csv(['Name'],[['=1+1'],['test "quoted"'],['  @SUM(A1)']]);
   assert(output.includes('"\'=1+1"')); assert(output.includes('"test ""quoted"""')); assert(output.includes("'  @SUM"));
 });
+test('Salary amount falls back to total_pay and spending ahead of progress is flagged', () => {
+  assert.equal(m.amount({id:'1',total_pay:5000}),5000);
+  assert.equal(m.spendingAhead({id:'1',status:'active',total_budget:100,spent_cost:40,completion_percentage:10}),true);
+  assert.equal(m.spendingAhead({id:'1',status:'active',total_budget:100,spent_cost:40,completion_percentage:35}),false);
+  assert.equal(m.spendingAhead({id:'1',status:'active',total_budget:100,spent_cost:5,completion_percentage:0}),false);
+  assert(m.projectFlags({id:'1',status:'active',total_budget:100,spent_cost:40,completion_percentage:10,end_date:'2099-01-01',pm_id:'pm'}).includes('Spending ahead of progress'));
+  assert.equal(m.openOrder({id:'1',status:'Suggested'}),true);
+});
 console.log(`${count} reporting calculation tests passed.`);

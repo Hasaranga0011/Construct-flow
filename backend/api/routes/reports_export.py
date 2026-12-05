@@ -190,13 +190,22 @@ def generate_pdf_report(
         table_data = []
         table_data.append([Paragraph(_xml_escape(str(h)), head_cell_style) for h in headers])
 
+        money_cols = set(sec.get("currency_cols", []))
+        def shown(c, i):
+            # Money columns print as "Rs. 1,234.00" (not raw floats like 1234.0).
+            if c is None:
+                return "—"
+            if i in money_cols and isinstance(c, (int, float)) and not isinstance(c, bool):
+                return format_lkr(float(c))
+            return str(c)
+
         for r in rows:
-            table_data.append([Paragraph(_xml_escape(str(c if c is not None else "—")), cell_style) for c in r])
+            table_data.append([Paragraph(_xml_escape(shown(c, i)), cell_style) for i, c in enumerate(r)])
 
         if subtotals:
             subtotal_cells = []
-            for c in subtotals:
-                subtotal_cells.append(Paragraph(f"<b>{_xml_escape(str(c))}</b>", cell_style))
+            for i, c in enumerate(subtotals):
+                subtotal_cells.append(Paragraph(f"<b>{_xml_escape(shown(c, i))}</b>", cell_style))
             table_data.append(subtotal_cells)
 
         # Dynamic column widths

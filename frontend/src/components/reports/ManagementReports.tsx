@@ -10,7 +10,7 @@ import { SearchInput } from '../common/SearchInput';
 import { api } from '../../services/api';
 import { deliverReport, deliverServerExport } from './reportDelivery';
 import { ExportFormat, ReportDocument, ExportSection, typedSection } from './reportDocument';
-import { amount, csv, dateKey, grouped, lateOrder, localDay, ManagementReport, money, monthKey, numeric, openOrder, orderValue, overBudget, overdueProject, overtime, paidPay, pendingPay, projectFlags, ReportRow, shortage, siteId, stock, stockFlag, sumKnown, text, threshold } from './metrics';
+import { amount, budgetUsedPct, csv, dateKey, grouped, lateOrder, localDay, ManagementReport, money, monthKey, numeric, openOrder, orderValue, overBudget, overdueProject, overtime, paidPay, pendingPay, projectFlags, ReportRow, shortage, siteId, stock, stockFlag, sumKnown, text, threshold } from './metrics';
 import { ReportFilters, ReportFilterValues, ProjectOption } from './ReportFilters';
 import { supabase } from '../../lib/supabase';
 import { AutoFitText } from '../common/AutoFitText';
@@ -114,13 +114,16 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
   };
 
   useEffect(() => {
-    supabase
+    // Project choices: test projects are never offered; archived ones are listed last as "(archived)".
+    (supabase as any)
       .from('projects')
-      .select('id, name')
+      .select('id, name, status, is_test')
       .order('name')
-      .then(({ data: projs, error }) => {
+      .then(({ data: projs, error }: { data: any[] | null; error: unknown }) => {
         if (!error && projs && projs.length > 0) {
-          setAllProjectOptions(projs.map(p => ({ id: String(p.id), name: String(p.name || `Project ${p.id}`) })));
+          const archived = (p: any) => String(p.status || '').trim().toLowerCase() === 'archived';
+          const usable = projs.filter(p => !p.is_test).sort((a, b) => Number(archived(a)) - Number(archived(b)));
+          setAllProjectOptions(usable.map(p => ({ id: String(p.id), name: `${String(p.name || `Project ${p.id}`)}${archived(p) ? ' (archived)' : ''}` })));
         }
       });
   }, []);
@@ -178,14 +181,17 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
   const pending = monthSlips.filter(pendingPay), paid = monthSlips.filter(paidPay);
   const openOrders = orders.filter(openOrder), lateOrders = orders.filter(o => lateOrder(o, today));
   const missing = projects.filter(p => numeric(p.total_budget) === null || numeric(p.spent_cost) === null || !dateKey(p.end_date)).length + materials.filter(m => stock(m) === null || threshold(m) === null).length + slips.filter(p => amount(p) === null || !dateKey(p.period_start)).length;
-  const projectHeaders = ['Project', 'Manager', 'Status / progress', 'Budget', 'Recorded spend', 'Budget remaining', 'Planned finish', 'Review flags'];
-  const projectCells = projectRows.map(p => { const b = numeric(p.total_budget), s = numeric(p.spent_cost), progress = numeric(p.completion_percentage); return [text(p.name), names[text(p.pm_id, '')] || text(p.pm_id, 'Unassigned'), `${text(p.status)} / ${progress === null ? 'No progress data' : `${progress}%`}`, money(b), money(s), money(b === null || s === null ? null : b - s), dateKey(p.end_date) || 'Not recorded', projectFlags(p, today).join(', ') || 'No rule-based flags']; });
+  // Work done (milestone progress) next to budget used shows whether spending is ahead of progress.
+  const projectHeaders = ['Project', 'Manager', 'Status', 'Work done', 'Budget used', 'Budget', 'Recorded spend', 'Budget remaining', 'Planned finish', 'Review flags'];
+  const pct = (n: number | null) => n === null ? 'Not recorded' : `${Math.round(n)}%`;
+  const projectCells = projectRows.map(p => { const b = numeric(p.total_budget), s = numeric(p.spent_cost); return [text(p.name), names[text(p.pm_id, '')] || text(p.pm_id, 'Unassigned'), text(p.status), pct(numeric(p.completion_percentage)), pct(budgetUsedPct(p)), money(b), money(s), money(b === null || s === null ? null : b - s), dateKey(p.end_date) || 'Not recorded', projectFlags(p, today).join(', ') || 'No rule-based flags']; });
   const materialHeaders = ['Material', 'Project', 'Unit', 'On hand', 'Minimum', 'Shortfall to minimum', 'Stock health'];
   const materialCells = materialRows.map(m => [text(m.name), projectName(m), text(m.unit), text(stock(m)), text(threshold(m)), text(shortage(m)), stockFlag(m)]);
   const orderHeaders = ['Purchase order', 'Supplier', 'Project', 'Status', 'Order value', 'Expected delivery', 'Follow-up'];
   const orderCells = orderRows.map(o => [text(o.po_number, o.id), text(o.supplier_name), projectName(o), text(o.status), money(orderValue(o)), dateKey(o.expected_date) || 'Not recorded', lateOrder(o, today) ? 'Overdue delivery — contact supplier' : openOrder(o) ? 'Track delivery' : 'Review status']);
-  const payrollHeaders = ['Worker', 'Project', 'Period start', 'Period end', 'Days', 'Overtime hours', 'Generated amount', 'Payment status'];
-  const payrollCells = payrollRows.map(p => [workerName(p), projectName(p), dateKey(p.period_start) || 'Not recorded', dateKey(p.period_end) || 'Not recorded', text(numeric(p.total_days)), text(overtime(p)), money(amount(p)), text(p.status)]);
+  // Project managers' monthly salaries are company overhead; site wages are charged to the project.
+  const payrollHeaders = ['Worker', 'Project', 'Period start', 'Period end', 'Days', 'Overtime hours', 'Generated amount', 'Payment status', 'Charged to'];
+  const payrollCells = payrollRows.map(p => [workerName(p), projectName(p), dateKey(p.period_start) || 'Not recorded', dateKey(p.period_end) || 'Not recorded', text(numeric(p.total_days)), text(overtime(p)), money(amount(p)), text(p.status), p.counts_in_project_cost === false ? 'Company overhead' : 'Project cost']);
   const exportRows = async (name: string, headers: string[], rows: string[][]) => {
     try {
       const content = csv(['Report', 'Data retrieved at', 'Filters', ...headers], rows.map(row => [name, data?.generated_at || '', `Period: ${kind === 'payroll' || kind === 'overview' ? scope : 'Current snapshot'}; ${filter}; search: ${search}`, ...row]));
@@ -211,7 +217,7 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
     ['Over-budget projects', String(over.length)], ['Overdue projects', String(late.length)], ['Materials requiring replenishment', String(low.length)],
     ['Overdue open orders', String(lateOrders.length)], ['Pending payroll - ' + scope, money(sumKnown(pending, amount))], ['Records missing key data', String(missing)],
   ], 'Project spend, purchase orders and payroll may overlap and must not be added together. Missing values are excluded, not assumed zero. No salary slips does not prove no wages are owed.');
-  const projectSection = typedSection('Project decision register', projectHeaders, projectCells, [], [3, 4, 5], 'Filtered projects. Budget remaining is budget minus recorded spend, not a forecast. Overdue excludes completed and cancelled projects.');
+  const projectSection = typedSection('Project decision register', projectHeaders, projectCells, [], [5, 6, 7], 'Filtered projects. Budget remaining is budget minus recorded spend, not a forecast. Overdue excludes completed and cancelled projects.');
   const inventorySection = typedSection('Inventory replenishment register', materialHeaders, materialCells, [3, 4, 5], [], 'Filtered inventory. Shortfall is to the recorded minimum, not a demand forecast. Different units must not be added together.');
   const procurementSection = typedSection('Purchase order follow-up', orderHeaders, orderCells, [], [4], 'Search-filtered purchase orders. Inventory health filters do not restrict this register. Open order value is not necessarily unpaid.');
   const payrollSection = typedSection('Salary-slip register', payrollHeaders, payrollCells, [4, 5], [6], 'Filtered salary slips. Payment status is recorded status, not proof of bank payment. Blank amounts are not recorded.');
@@ -257,11 +263,11 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
       }
       dateExplanation={
         kind === 'overview'
-          ? 'Dates filter project activities, purchase order dates, and salary slip periods.'
+          ? 'Budget, spend and progress are totals to date for current projects. Dates filter purchase orders, salary slips, expenses, attendance and issues.'
           : kind === 'projects'
-          ? 'Dates filter project schedule and milestone activity within the selected range.'
+          ? 'Budget, spend and progress are totals to date for current (not archived) projects; dates do not change them. Choose a project by name to include an archived one.'
           : kind === 'materials'
-          ? 'Dates filter purchase orders by order and expected delivery dates.'
+          ? 'Stock shows the current level. Dates filter purchase orders by order date.'
           : 'Dates filter salary slips by payroll period start date.'
       }
     />

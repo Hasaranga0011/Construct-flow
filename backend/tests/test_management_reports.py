@@ -66,3 +66,36 @@ def test_management_report_denies_worker():
 def test_management_report_requires_authentication():
     with TestClient(app) as client:
         assert client.get('/api/reports/management').status_code == 401
+
+
+class PortfolioClient(Client):
+    def __init__(self):
+        self.calls = []
+        self.rows = [{'id': 'live', 'status': 'active'}, {'id': 'old', 'status': 'Archived'},
+                     {'id': 'qa', 'status': 'active', 'is_test': True}]
+
+
+def test_report_leaves_out_test_and_archived_projects_by_default(monkeypatch):
+    monkeypatch.setattr(reports, 'get_auth_client', lambda _: PortfolioClient())
+    result = reports.get_management_report(object(), current_user={"role": "super_admin", "id": "admin"})
+    assert [p['id'] for p in result['projects']] == ['live']
+
+
+def test_archived_projects_are_reported_when_asked_for(monkeypatch):
+    monkeypatch.setattr(reports, 'get_auth_client', lambda _: PortfolioClient())
+    by_status = reports.get_management_report(object(), status='archived', status_scope='projects', current_user={"role": "super_admin", "id": "admin"})
+    assert [p['id'] for p in by_status['projects']] == ['old']
+    by_name = reports.get_management_report(object(), projects='old', current_user={"role": "super_admin", "id": "admin"})
+    assert [p['id'] for p in by_name['projects']] == ['old']
+
+
+def test_pdf_money_columns_are_formatted(monkeypatch):
+    from api.routes import reports_export
+    shown = []
+    real = reports_export.Paragraph
+    monkeypatch.setattr(reports_export, 'Paragraph', lambda text, style: shown.append(text) or real(text, style))
+    pdf = reports_export.generate_pdf_report('Projects', 'All', [{'project_name': 'All', 'headers': ['Name', 'Budget'],
+        'rows': [['A', 18131000.0]], 'subtotals': ['Total', 18131000.0], 'currency_cols': [1]}])
+    assert pdf and 'Rs. 18,131,000.00' in shown and '<b>Rs. 18,131,000.00</b>' in shown
+    assert '18131000.0' not in shown
+    assert reports._pct(40) == '40%' and reports._pct(None) == '—'
