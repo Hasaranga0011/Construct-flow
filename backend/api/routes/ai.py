@@ -326,7 +326,12 @@ def predict_cost(
 
     # 2. Regional data availability note
     real_count = hybrid_res.get("real_projects_count", 0)
-    location_note = f"Trained on {hybrid_res.get('training_samples', 0)} independently verified projects. Current verified training repository: {real_count}."
+    total_rows = int(hybrid_res.get('training_samples', 0) or 0)
+    synthetic_rows = max(total_rows - int(real_count or 0), 0)
+    location_note = (
+        f"Exploratory model: trained on {real_count} illustrative sample records plus {synthetic_rows} synthetic rows "
+        f"({total_rows} rows). Accuracy on real projects is not yet established."
+    )
     if hybrid_res.get('prediction_warnings'):
         location_note += ' Review required: ' + '; '.join(hybrid_res['prediction_warnings']) + '. Prediction range is unavailable outside training coverage.'
     try:

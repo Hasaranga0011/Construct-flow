@@ -292,17 +292,17 @@ export function LocationPicker({
 
       {/* Location note banner when returned from model */}
       {!!locationNote && (
-        <View className={`px-3 py-2 rounded-lg mb-3 flex-row items-center ${locationNote.includes('Limited data') ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'}`}>
+        <View className={`px-3 py-2 rounded-lg mb-3 flex-row items-center ${/Limited data|Exploratory|Review required/.test(locationNote) ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'}`}>
           <Ionicons
-            name={locationNote.includes('Limited data') ? 'information-circle' : 'checkmark-circle'}
+            name={/Limited data|Exploratory|Review required/.test(locationNote) ? 'information-circle' : 'checkmark-circle'}
             size={16}
-            color={locationNote.includes('Limited data') ? '#D97706' : '#059669'}
+            color={/Limited data|Exploratory|Review required/.test(locationNote) ? '#D97706' : '#059669'}
             className="mr-2"
           />
           <Text
             maxFontSizeMultiplier={1.3}
             style={{ flexShrink: 1, minWidth: 0 }}
-            className={`text-xs ${locationNote.includes('Limited data') ? 'text-amber-800' : 'text-emerald-800'}`}
+            className={`text-xs ${/Limited data|Exploratory|Review required/.test(locationNote) ? 'text-amber-800' : 'text-emerald-800'}`}
           >
             {locationNote}
           </Text>
