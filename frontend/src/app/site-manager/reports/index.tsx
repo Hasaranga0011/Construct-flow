@@ -1,4 +1,5 @@
 import { dataError } from '@/services/siteData';
+import { ReportMilestoneProgress, type MilestoneProgressEntry } from '@/components/reports/ReportMilestoneProgress';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, ActivityIndicator, Pressable, Image, Linking, TextInput, Modal } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
@@ -24,6 +25,7 @@ type SiteReport = {
   work_completed: string;
   workers_present_count: number | null;
   materials_used: MaterialUsed[] | null;
+  milestone_progress?: MilestoneProgressEntry[] | null;
   blockers: string | null;
   photos: string[] | null;
   created_at: string;
@@ -72,7 +74,7 @@ export default function SiteManagerReportsPage() {
       if (activeId) {
         const { data: reportsData, error: reportsDataError } = await supabase
           .from('site_reports')
-          .select('id, project_id, date, work_completed, workers_present_count, materials_used, blockers, photos, created_at')
+          .select('*')
           .eq('project_id', activeId)
           .eq('site_manager_id', user.id)
           .order('date', { ascending: false });
@@ -290,6 +292,8 @@ export default function SiteManagerReportsPage() {
 
                   <Text className="text-xs font-bold text-gray-400 uppercase mb-1">Work Completed</Text>
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 text-sm leading-5 mb-3">{report.work_completed}</Text>
+
+                  <ReportMilestoneProgress entries={report.milestone_progress} />
 
                   {!!report.materials_used?.length && (
                     <View className="mb-3">

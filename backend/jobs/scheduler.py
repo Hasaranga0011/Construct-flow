@@ -50,8 +50,11 @@ async def delay_check_job():
         from services.delay_risk_service import project_delay_risks, read_all
         db = get_service_client()
         projects = read_all(lambda: db.table('projects').select('id,name,status,pm_id,is_test,start_date,end_date,completion_percentage,total_budget,spent_cost'))
-        projects = [p for p in projects if not p.get('is_test') and not any(word in (p.get('name') or '').lower() for word in ('test', 'demo', 'sample'))]
-        assessments, _ = project_delay_risks(db, projects)
+        # Only the is_test flag marks test data; a real project name may contain words like "demo".
+        projects = [p for p in projects if not p.get('is_test')]
+        # The rule-based index is the one in use (the trained classifier is kept offline), so the
+        # weekly check must use it too; in 'ml' mode every score is empty and no alert is ever sent.
+        assessments, _ = project_delay_risks(db, projects, mode='rules')
         high_risk_projects = [p for p in assessments if p['delay_risk'] is not None and p['delay_risk'] >= 60]
         
         for p in high_risk_projects:

@@ -1,4 +1,5 @@
 import { api } from '@/services/api';
+import { ReportMilestoneProgress, type MilestoneProgressEntry } from '@/components/reports/ReportMilestoneProgress';
 import { firstRelation } from '@/utils/relations';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, ActivityIndicator, Image, TextInput, Pressable, Modal, Linking } from 'react-native';
@@ -22,6 +23,7 @@ type SiteReport = {
   work_completed: string;
   workers_present_count: number | null;
   materials_used?: MaterialUsed[] | null;
+  milestone_progress?: MilestoneProgressEntry[] | null;
   blockers: string | null;
   photos: string[] | null;
   created_at: string;
@@ -221,6 +223,8 @@ export default function PMProjectSiteReports() {
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs font-bold uppercase mb-2 tracking-wider">Work Completed</Text>
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 leading-relaxed">{report.work_completed}</Text>
                 </View>
+
+                <ReportMilestoneProgress entries={report.milestone_progress} />
 
                 {!!report.materials_used?.length && (
                   <View className="mb-4">

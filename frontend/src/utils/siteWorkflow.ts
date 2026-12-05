@@ -11,3 +11,13 @@ export function positiveQuantity(value: string) {
 export function validWorkerCount(value: string) {
   return value.trim() === '' || (/^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value)));
 }
+
+// Open milestones of a project; a daily site report can move their progress forward.
+export type OpenMilestone = { id: string; title: string; status: string; current: number; due_date: string | null };
+
+/** Milestones shown by default in a site report: the ones in progress, otherwise the next pending one. */
+export function defaultProgressMilestones(milestones: OpenMilestone[]): string[] {
+  const inProgress = milestones.filter(m => m.status === 'In Progress').map(m => m.id);
+  if (inProgress.length) return inProgress;
+  return milestones.length ? [milestones[0].id] : [];
+}

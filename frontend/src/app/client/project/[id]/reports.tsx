@@ -1,4 +1,5 @@
 
+import { ReportMilestoneProgress, type MilestoneProgressEntry } from '@/components/reports/ReportMilestoneProgress';
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, ActivityIndicator, Pressable, Image, TextInput, Modal, Linking } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
@@ -21,6 +22,7 @@ type SiteReport = {
   work_completed: string;
   workers_present_count: number | null;
   materials_used?: MaterialUsed[] | null;
+  milestone_progress?: MilestoneProgressEntry[] | null;
   blockers: string | null;
   photos: string[] | null;
   created_at: string;
@@ -46,9 +48,8 @@ export default function ClientProjectSiteReports() {
       setLoading(true);
       const { data: reportsData } = await supabase
         .from('site_reports')
-        .select(`
-          id, project_id, date, work_completed, workers_present_count, materials_used, blockers, photos, created_at, site_manager_id
-        `)
+        // '*' so newer columns (milestone_progress) are included when present
+        .select('*')
         .eq('project_id', projectId)
         .order('date', { ascending: false });
 
@@ -244,6 +245,8 @@ export default function ClientProjectSiteReports() {
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs font-bold uppercase mb-2 tracking-wider">Work Completed</Text>
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 leading-relaxed">{report.work_completed}</Text>
                 </View>
+
+                <ReportMilestoneProgress entries={report.milestone_progress} />
 
                 {!!report.materials_used?.length && (
                   <View className="mb-4">

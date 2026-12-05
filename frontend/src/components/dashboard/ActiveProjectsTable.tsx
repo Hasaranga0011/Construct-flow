@@ -120,31 +120,10 @@ export const ActiveProjectsTable = ({ refreshTrigger = 0, searchQuery = '', pmId
         const { data: projectsData, error } = await query;
         if (error) throw error;
 
-        let finalProjects = projectsData || [];
+        const finalProjects = projectsData || [];
 
-        // Fetch milestones to calculate progress
-        if (finalProjects.length > 0) {
-           const projectIds = finalProjects.map(p => p.id);
-           const { data: milestonesData } = await supabase
-             .from('milestones')
-             .select('project_id, completion_percentage')
-             .in('project_id', projectIds);
-
-           if (milestonesData) {
-             const milsByProj: Record<string, number[]> = {};
-             milestonesData.forEach(m => {
-               if (!m.project_id) return;
-               if (!milsByProj[m.project_id]) milsByProj[m.project_id] = [];
-               milsByProj[m.project_id].push(m.completion_percentage || 0);
-             });
-             finalProjects = finalProjects.map(p => {
-               const pMils = p.id ? milsByProj[p.id] : undefined;
-               if (!pMils || pMils.length === 0) return p;
-               const total = pMils.reduce((sum: number, val: number) => sum + val, 0);
-               return { ...p, completion_percentage: Math.round(total / pMils.length) };
-             });
-           }
-        }
+        // Progress comes from projects.completion_percentage, which the database keeps as the
+        // budget-weighted milestone progress (same figure the project page and delay risk use).
 
         if (isMounted) setProjects(finalProjects);
       } catch (error) {

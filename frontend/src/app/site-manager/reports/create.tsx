@@ -2,7 +2,7 @@ import { DateField } from '@/components/common/DateField';
 import { dataError } from '@/services/siteData';
 import { pickSitePhoto } from '@/services/sitePhoto';
 import { PhotoCaptureModal } from '@/components/common/PhotoCaptureModal';
-import { validReportDate, validWorkerCount } from '@/utils/siteWorkflow';
+import { validReportDate, validWorkerCount, defaultProgressMilestones, type OpenMilestone } from '@/utils/siteWorkflow';
 import { notify } from '@/utils/notify';
 import { colomboToday } from '@/utils/procurement';
 import React, { useEffect, useState, useMemo } from 'react';
@@ -22,7 +22,6 @@ type Project = { id: string; name: string; siteId: string };
 type MaterialUsedItem = { name: string; qty: number; unit: string; material_id?: string };
 // Project stock rows have an id and an on-hand quantity; common materials without an id are only logged.
 type ReportMaterial = { name: string; unit: string; id?: string; stock?: number };
-
 const WORK_TEMPLATES = [
   'Foundation / Concrete',
   'Masonry / Brickwork',
@@ -73,6 +72,10 @@ export default function CreateSiteReportPage() {
   const [matQty, setMatQty] = useState('');
   const [matUnit, setMatUnit] = useState('units');
   const [matMaterialId, setMatMaterialId] = useState<string | undefined>(undefined);
+  // Milestone progress reached today (whole percent), keyed by milestone id.
+  const [openMilestones, setOpenMilestones] = useState<OpenMilestone[]>([]);
+  const [shownMilestoneIds, setShownMilestoneIds] = useState<string[]>([]);
+  const [progressInput, setProgressInput] = useState<Record<string, string>>({});
   const stockMaterial = (id?: string) => projectMaterials.find(m => m.id && m.id === id);
   // Typing the exact name of a stock material links it, so the stock is still deducted.
   const linkByName = (value: string) => projectMaterials.find(m => m.id && m.name.toLowerCase() === value.trim().toLowerCase());
@@ -168,6 +171,38 @@ export default function CreateSiteReportPage() {
     return () => { active = false; };
   }, [selectedProjectId, date]);
 
+  useEffect(() => {
+    let active = true;
+    const loadMilestones = async () => {
+      setOpenMilestones([]); setShownMilestoneIds([]); setProgressInput({});
+      if (!selectedProjectId) return;
+      try {
+        const { data, error } = await supabase.from('milestones')
+          .select('id, title, status, completion_percentage, due_date')
+          .eq('project_id', selectedProjectId)
+          .order('due_date', { ascending: true });
+        if (error) throw error;
+        const open: OpenMilestone[] = (data || [])
+          .filter((m: any) => m.status !== 'Completed' && Number(m.completion_percentage || 0) < 100)
+          .map((m: any) => ({ id: String(m.id), title: m.title || 'Milestone', status: m.status || 'Pending', current: Number(m.completion_percentage || 0), due_date: m.due_date || null }));
+        if (!active) return;
+        setOpenMilestones(open);
+        const shown = defaultProgressMilestones(open);
+        setShownMilestoneIds(shown);
+        setProgressInput(Object.fromEntries(open.map(m => [m.id, String(m.current)])));
+      } catch {
+        // Progress section is optional; the report can still be submitted.
+      }
+    };
+    loadMilestones();
+    return () => { active = false; };
+  }, [selectedProjectId]);
+
+  const milestoneChanges = () => openMilestones
+    .filter(m => shownMilestoneIds.includes(m.id))
+    .map(m => ({ m, raw: (progressInput[m.id] ?? '').trim() }))
+    .filter(({ m, raw }) => raw !== '' && Number(raw) !== m.current);
+
   const validate = () => {
     const errs: Record<string, string> = {};
     if (!selectedProjectId) errs.project = 'Please select a project';
@@ -175,6 +210,11 @@ export default function CreateSiteReportPage() {
     if (!validReportDate(date)) errs.date = 'Enter a valid date as YYYY-MM-DD';
     else if (date > colomboToday()) errs.date = 'Report date cannot be in the future';
     if (!validWorkerCount(workerCount)) errs.workerCount = 'Enter a whole number of workers, zero or more';
+    for (const { m, raw } of milestoneChanges()) {
+      const value = Number(raw);
+      if (!/^\d{1,3}$/.test(raw) || value > 100) { errs.milestones = `${m.title}: enter a whole percent from 0 to 100`; break; }
+      if (value < m.current) { errs.milestones = `${m.title}: progress cannot go below ${m.current}% in a report. Correct it on the Milestones page.`; break; }
+    }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -206,6 +246,7 @@ export default function CreateSiteReportPage() {
         blockers: blockers.trim() || undefined,
         photos: photoUrls.length > 0 ? photoUrls : undefined,
         materials_used: materialsUsed.length > 0 ? materialsUsed : undefined,
+        milestone_progress: milestoneChanges().map(({ m, raw }) => ({ milestone_id: m.id, completion_percentage: Number(raw) })),
       });
 
       setSubmitted(true);
@@ -258,7 +299,7 @@ export default function CreateSiteReportPage() {
                 <Pressable style={{ minHeight: 44, minWidth: 44 }}
                   key={p.id}
                   disabled={loading || photoUploading}
-                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); setMaterialsUsed([]); }}
+                  onPress={() => { setSelectedProjectId(p.id); setPhotoUrls([]); setMaterialsUsed([]); setErrors(prev => ({ ...prev, milestones: '' })); }}
                   className={`mr-3 px-4 py-2 rounded-full border ${selectedProjectId === p.id ? 'bg-brand-orange border-brand-orange' : 'border-gray-200 bg-gray-50'}`}
                 >
                   <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`font-semibold text-sm ${selectedProjectId === p.id ? 'text-white' : 'text-gray-600'}`}>{p.name}</Text>
@@ -365,6 +406,74 @@ export default function CreateSiteReportPage() {
                 </View>
               )}
             </View>
+            {/* Milestone progress: the milestones being worked on are shown automatically */}
+            <View className="mb-5">
+              <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-1">Milestone Progress</Text>
+              <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mb-2">
+                Set how far each stage is complete at the end of today. The milestone and the project progress update when you submit. 100% marks the milestone completed.
+              </Text>
+              {openMilestones.length === 0 ? (
+                <Text className="text-xs text-gray-400 italic">No open milestones for this project.</Text>
+              ) : (
+                <View className="gap-2">
+                  {openMilestones.filter(m => shownMilestoneIds.includes(m.id)).map(m => {
+                    const raw = progressInput[m.id] ?? String(m.current);
+                    const changed = raw.trim() !== '' && Number(raw) !== m.current;
+                    return (
+                      <View key={m.id} className={`border rounded-xl p-3 ${changed ? 'border-blue-300 bg-blue-50' : 'border-gray-200 bg-gray-50'}`}>
+                        <View className="flex-row items-center justify-between gap-2">
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-semibold text-gray-800">{m.title}</Text>
+                            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500">Now {m.current}%{m.due_date ? ` · due ${m.due_date}` : ''}</Text>
+                          </View>
+                          <View className="flex-row items-center gap-1">
+                            <TextInput maxFontSizeMultiplier={1.3}
+                              accessibilityLabel={`Progress for ${m.title}`}
+                              value={raw}
+                              keyboardType="number-pad"
+                              onChangeText={v => { setProgressInput(prev => ({ ...prev, [m.id]: v.replace(/[^0-9]/g, '').slice(0, 3) })); setErrors(prev => ({ ...prev, milestones: '' })); }}
+                              style={{ width: 64, minHeight: 44 }}
+                              className="border border-gray-300 rounded-lg px-2 text-center bg-white text-brand-text"
+                            />
+                            <Text className="text-sm text-gray-600">%</Text>
+                          </View>
+                        </View>
+                        <View className="flex-row flex-wrap gap-2 mt-2">
+                          {[10, 25].map(step => (
+                            <Pressable key={step} accessibilityRole="button" onPress={() => setProgressInput(prev => ({ ...prev, [m.id]: String(Math.min(100, Math.max(Number(prev[m.id] || m.current), m.current) + step)) }))}
+                              style={{ minHeight: 32, justifyContent: 'center' }} className="px-3 rounded-full bg-white border border-gray-200">
+                              <Text className="text-xs font-semibold text-gray-700">+{step}%</Text>
+                            </Pressable>
+                          ))}
+                          <Pressable accessibilityRole="button" onPress={() => setProgressInput(prev => ({ ...prev, [m.id]: '100' }))}
+                            style={{ minHeight: 32, justifyContent: 'center' }} className="px-3 rounded-full bg-green-50 border border-green-200">
+                            <Text className="text-xs font-semibold text-green-700">Completed</Text>
+                          </Pressable>
+                          {changed ? (
+                            <Pressable accessibilityRole="button" onPress={() => setProgressInput(prev => ({ ...prev, [m.id]: String(m.current) }))}
+                              style={{ minHeight: 32, justifyContent: 'center' }} className="px-3 rounded-full bg-white border border-gray-200">
+                              <Text className="text-xs font-semibold text-gray-500">Undo</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </View>
+                    );
+                  })}
+                  {openMilestones.some(m => !shownMilestoneIds.includes(m.id)) ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {openMilestones.filter(m => !shownMilestoneIds.includes(m.id)).map(m => (
+                        <Pressable key={m.id} accessibilityRole="button" onPress={() => setShownMilestoneIds(prev => [...prev, m.id])}
+                          style={{ minHeight: 36, justifyContent: 'center' }} className="px-3 rounded-full bg-gray-100 border border-gray-200">
+                          <Text className="text-xs font-medium text-gray-700">+ {m.title}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              )}
+              {errors.milestones ? <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-red-500 text-xs mt-2">{errors.milestones}</Text> : null}
+            </View>
+
             {/* Blockers / Issues */}
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-700 mb-1">Blockers / Issues</Text>
             <TextInput maxFontSizeMultiplier={1.3} style={{ minHeight: 44, minWidth: 44 }}

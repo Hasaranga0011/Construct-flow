@@ -34,7 +34,7 @@ def project_delay_risks(db, projects, as_of=None, *, mode='ml'):
             return None
 
     factories = {
-        'milestones': lambda: db.table('milestones').select('project_id,status,due_date,completion_percentage').in_('project_id', ids),
+        'milestones': lambda: db.table('milestones').select('project_id,status,due_date,completion_percentage,allocated_budget').in_('project_id', ids),
         'orders': lambda: db.table('purchase_orders').select('project_id,status,expected_date').in_('project_id', ids),
         'assignments': lambda: db.table('site_workers').select('project_id,worker_id').in_('project_id', ids),
         'sites': lambda: db.table('sites').select('id,project_id').in_('project_id', ids),

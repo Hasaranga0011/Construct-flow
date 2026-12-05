@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 WEIGHTS = {'schedule_slip': 10.5, 'overdue_milestones': 10.5, 'procurement': 25.0, 'cost': 21.0, 'labour': 33.0}
 LABELS = {'schedule_slip': 'Schedule slip', 'overdue_milestones': 'Overdue milestones', 'procurement': 'Procurement', 'cost': 'Forecast cost', 'labour': 'Recorded attendance'}
 CLOSED = {'completed', 'done', 'cancelled', 'canceled', 'archived'}
+MIN_FORECAST_COMPLETION = 10.0
 
 
 def sri_lanka_today():
@@ -55,28 +56,64 @@ def compute_rule_based_delay_risk(project_id, project_name, milestones=None, pur
     completion, budget, spent = number(completion_percentage), number(total_budget), number(spent_cost)
     if completion is not None and not 0 <= completion <= 100:
         completion = None
-    if start and end and end > start and completion is not None:
-        expected = max(0, min(100, (today - start).days / (end - start).days * 100))
-        gap = max(0, expected - completion)
-        component('schedule_slip', gap * 2.5, f'Behind plan by {gap:.1f} percentage points (expected {expected:.1f}%, recorded {completion:g}%)')
-    else:
-        component('schedule_slip', None, 'Valid start/end dates and recorded completion are required')
-
     milestone_rows = [r for r in (milestones or []) if status(r) not in {'cancelled', 'canceled', 'archived'}]
-    overdue, slip_sum, unknown_due = 0, 0.0, 0
-    for row in milestone_rows:
-        if status(row) in CLOSED or (number(row.get('completion_percentage')) or 0) >= 100:
-            continue
-        due = day(row.get('due_date'))
-        if not due:
-            unknown_due += 1
-        elif due < today:
-            overdue += 1
-            slip_sum += min((today - due).days / 30, 1)
-    if milestones is not None and milestone_rows and not unknown_due:
-        component('overdue_milestones', slip_sum / len(milestone_rows) * 100, f'{overdue} of {len(milestone_rows)} milestones overdue; lateness weighted over 30 days')
+    dated = sorted(((day(r.get('due_date')), r) for r in milestone_rows if day(r.get('due_date'))), key=lambda x: x[0])
+    unknown_due = len(milestone_rows) - len(dated)
+
+    # Planned progress (planned value). With a milestone plan, each milestone is planned to run from the
+    # previous milestone's due date (or the project start) to its own due date, weighted by its BOQ stage
+    # budget, the same weighting the database uses for recorded completion. Without one, a straight line
+    # from start to end is used.
+    planned, plan_basis = None, None
+    if dated and not unknown_due:
+        weights = [max(0.0, number(r.get('allocated_budget')) or 0.0) for _, r in dated]
+        if sum(weights) <= 0:
+            weights = [1.0] * len(dated)
+        total_w, earned_plan, previous = sum(weights), 0.0, start
+        for (due, _), weight in zip(dated, weights):
+            window_start = previous if previous and previous < due else None
+            if today >= due:
+                fraction = 1.0
+            elif window_start is None or today <= window_start:
+                fraction = 0.0
+            else:
+                fraction = (today - window_start).days / (due - window_start).days
+            earned_plan += weight * fraction
+            previous = due
+        planned, plan_basis = earned_plan / total_w * 100, 'milestone plan'
+    elif start and end and end > start:
+        planned, plan_basis = max(0, min(100, (today - start).days / (end - start).days * 100)), 'straight line from start to end'
+
+    days_past_end = (today - end).days if end and completion is not None and completion < 100 and today > end else 0
+    if days_past_end > 0:
+        component('schedule_slip', 100, f'Planned finish date passed {days_past_end} day(s) ago with {100 - completion:g}% of the work remaining')
+    elif planned is not None and completion is not None:
+        gap = max(0, planned - completion)
+        component('schedule_slip', gap * 2.5, f'Behind plan by {gap:.1f} percentage points (planned {planned:.1f}% by {plan_basis}, recorded {completion:g}%)')
     else:
-        component('overdue_milestones', None, 'Milestone due dates are missing or no milestones are recorded')
+        component('schedule_slip', None, 'A milestone plan or valid start/end dates, and recorded completion, are required')
+
+    # Overdue milestones: of the milestones that should be finished by today, how late are the unfinished
+    # ones, scaled by the share of their work still remaining.
+    overdue, slip_sum, due_count = 0, 0.0, 0
+    for due, row in dated:
+        if due >= today:
+            continue
+        due_count += 1
+        done = status(row) in CLOSED or (number(row.get('completion_percentage')) or 0) >= 100
+        if done:
+            continue
+        overdue += 1
+        remaining = 1 - max(0, min(100, number(row.get('completion_percentage')) or 0)) / 100
+        slip_sum += min((today - due).days / 30, 1) * remaining
+    if milestones is not None and milestone_rows and not unknown_due:
+        if due_count:
+            component('overdue_milestones', slip_sum / due_count * 100,
+                      f'{overdue} of {due_count} milestone(s) due by today are unfinished; lateness weighted over 30 days and by work remaining')
+        else:
+            component('overdue_milestones', 0, f'No milestone is due yet ({len(milestone_rows)} planned)')
+    else:
+        component('overdue_milestones', None, 'Every milestone needs a due date, or no milestones are recorded')
 
     orders = purchase_orders or []
     open_orders = [r for r in orders if status(r) not in CLOSED | {'delivered', 'received', 'rejected'}]
@@ -97,11 +134,18 @@ def compute_rule_based_delay_risk(project_id, project_name, milestones=None, pur
     else:
         component('procurement', None, 'No order evidence or expected delivery dates are missing')
 
+    # Spend divided by completion is unreliable early on, when materials are bought ahead of the work,
+    # so the forecast starts at 10% completion. Before that only an actual overspend is scored.
     forecast, overrun = None, None
-    if budget is not None and budget > 0 and spent is not None and spent >= 0 and completion is not None and completion > 0:
+    if budget is not None and budget > 0 and spent is not None and spent >= 0 and completion is not None and completion >= MIN_FORECAST_COMPLETION:
         forecast = spent / (completion / 100)
         overrun = max(0, (forecast - budget) / budget * 100)
         component('cost', overrun * 3, f'Trending {overrun:.1f}% over budget (spend divided by recorded completion)')
+    elif budget is not None and budget > 0 and spent is not None and spent > budget:
+        overrun = (spent - budget) / budget * 100
+        component('cost', overrun * 3, f'Already {overrun:.1f}% over budget')
+    elif budget is not None and budget > 0 and spent is not None and spent >= 0 and completion is not None:
+        component('cost', None, f'Too early to forecast cost: completion is below {MIN_FORECAST_COMPLETION:g}%')
     else:
         component('cost', None, 'Positive budget/completion and recorded spend are required for a forecast')
 
@@ -138,18 +182,27 @@ def compute_rule_based_delay_risk(project_id, project_name, milestones=None, pur
     raw_score = sum(r['contribution'] or 0 for r in components.values()) if available_weight else None
     # Thesis Section 4.4.3: the index is kept between 5 and 98 (never a certain 0 or 100).
     score = round(min(98.0, max(5.0, raw_score)), 1) if raw_score is not None else None
+    if days_past_end > 0:
+        # The planned finish has passed with work outstanding: the project is already late, so the
+        # index is set to its maximum instead of being diluted by the other components.
+        score = 98.0
+        reasons.insert(0, f'Project is already delayed: planned finish passed {days_past_end} day(s) ago')
     level = 'Insufficient data' if score is None else 'High' if score >= 60 else 'Moderate' if score >= 30 else 'Low'
     missing = [r['label'] for r in components.values() if r['score'] is None]
     return {'project_id': project_id, 'project_name': project_name, 'delay_risk': score, 'risk_level': level,
             'assessment_status': 'insufficient_data' if score is None else 'partial_data' if missing else 'assessed',
             'recommendation': '; '.join(reasons) if reasons else 'Insufficient data to assess delay risk',
             'components': list(components.values()), 'data_coverage': available_weight, 'missing_components': missing,
-            'milestone_overdue_count': overdue, 'milestone_count': len(milestone_rows), 'late_po_count': late,
+            'milestone_overdue_count': overdue, 'milestone_count': len(milestone_rows), 'milestones_due_count': due_count,
+            'planned_completion': None if planned is None else round(planned, 1), 'planned_basis': plan_basis,
+            'is_already_delayed': days_past_end > 0, 'days_past_planned_finish': days_past_end, 'late_po_count': late,
             'counteroffer_count': counteroffers, 'attendance_gap': None if attendance_pct is None else round(100-attendance_pct, 1),
             'is_over_budget': overrun is not None and overrun > 0, 'forecasted_cost': forecast, 'total_budget': budget,
             'as_of': today.isoformat(), 'attendance_window': {'start': window_start.isoformat(), 'end': window_end.isoformat(), 'workdays': len(eligible_days)},
-            'method': 'survey_weighted_rules_v1', 'limitations': ['Risk index, not a calibrated delay probability',
+            'method': 'survey_weighted_rules_v2', 'limitations': ['Risk index, not a calibrated delay probability',
             'Weights supplied from practitioner survey Q16; rounded votes 8/6/5/5, not statistically calibrated',
             'Attendance uses current assignments and Monday–Saturday; holidays and historical roster changes are not modeled',
             'Unrecorded worker-days may reflect incomplete logging; attendance shortfall is a coverage proxy',
-            'Weather is not measured; missing component weights are redistributed']}
+            'Weather is not measured; missing component weights are redistributed',
+            'Planned progress assumes even progress within each milestone window',
+            'Cost forecast starts at 10% completion; before that only an actual overspend is scored']}

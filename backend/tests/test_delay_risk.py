@@ -12,7 +12,7 @@ def assessment(**overrides):
     return risk('p', 'House', as_of=TODAY, **overrides)
 
 
-def test_survey_example_uses_all_five_components_and_matches_approximately_26():
+def test_survey_example_uses_all_five_components():
     days = [TODAY-timedelta(days=i) for i in range(1,8) if (TODAY-timedelta(days=i)).weekday()!=6]
     attendance = [{'worker_id':str(w),'date':d.isoformat(),'status':'Present'} for w in range(5) for d in days][:24]
     result=assessment(start_date=TODAY-timedelta(days=60),end_date=TODAY+timedelta(days=40),completion_percentage=40,
@@ -20,10 +20,13 @@ def test_survey_example_uses_all_five_components_and_matches_approximately_26():
         purchase_orders=[{'expected_date':TODAY-timedelta(days=d),'status':'Confirmed'} for d in (7,-1,-2)],
         total_budget=100,spent_cost=44,assigned_worker_ids=[str(i) for i in range(5)],attendance=attendance)
     scores={c['key']:c['score'] for c in result['components']}
-    assert scores == pytest.approx({'schedule_slip':50,'overdue_milestones':30,'procurement':100/6,'cost':30,'labour':20},abs=.0001)
-    assert result['delay_risk']==25.5 and result['risk_level']=='Low'
+    # Planned 58.75% from the milestone plan (2 milestones due + 15/16 of the third), recorded 40%.
+    # Both due milestones are unfinished: lateness 15/30 and 1 (45 days), averaged over the 2 due.
+    assert scores == pytest.approx({'schedule_slip':18.75*2.5,'overdue_milestones':75,'procurement':100/6,'cost':30,'labour':20},abs=.0001)
+    assert result['planned_completion']==58.8 and result['planned_basis']=='milestone plan'
+    assert result['delay_risk']==29.9 and result['risk_level']=='Low'
     assert result['data_coverage']==100
-    assert sum(c['contribution'] for c in result['components'])==pytest.approx(25.4667,abs=.001)
+    assert sum(c['contribution'] for c in result['components'])==pytest.approx(29.8635,abs=.001)
 
 
 def test_no_evidence_is_insufficient_not_a_fabricated_baseline():
@@ -33,8 +36,9 @@ def test_no_evidence_is_insufficient_not_a_fabricated_baseline():
     assert result['data_coverage']==0
 
 
-@pytest.mark.parametrize('overdue_days,total,expected', [(1,4,100/120),(15,4,12.5),(30,4,25),(90,4,25),(30,1,100)])
-def test_milestones_use_lateness_and_denominator(overdue_days,total,expected):
+@pytest.mark.parametrize('overdue_days,total,expected', [(1,4,100/30),(15,4,50),(30,4,100),(90,4,100),(30,1,100)])
+def test_milestones_use_lateness_and_milestones_due_as_denominator(overdue_days,total,expected):
+    # Milestones not yet due do not dilute a late one.
     rows=[{'due_date':TODAY-timedelta(days=overdue_days)}]+[{'due_date':TODAY+timedelta(days=1)}]*(total-1)
     result=assessment(milestones=rows)
     assert result['delay_risk']==round(min(98,max(5,expected)),1)
@@ -159,14 +163,16 @@ def test_scheduled_alert_uses_high_threshold_and_targets_only_assigned_pm(monkey
     monkeypatch.setattr(scheduler,'_log_job_start',start)
     monkeypatch.setattr(scheduler,'_log_job_end',end)
     db=NS(table=lambda name:NS(select=lambda fields:None))
+    calls=[]
     monkeypatch.setattr(database,'get_service_client',lambda:db)
     monkeypatch.setattr(delay_risk_service,'read_all',lambda factory:[{'id':'p','name':'House','pm_id':'assigned-pm'}])
-    monkeypatch.setattr(delay_risk_service,'project_delay_risks',lambda *args:([
+    monkeypatch.setattr(delay_risk_service,'project_delay_risks',lambda *args,**kwargs:(calls.append(kwargs) or [
         {'project_id':'p','project_name':'House','delay_risk':60,'recommendation':'Behind plan'},
         {'project_id':'missing','delay_risk':None},{'project_id':'low','delay_risk':59.9}],1))
     notices=[]
     monkeypatch.setattr(scheduler,'create_notifications',lambda rows:notices.extend(rows))
     asyncio.run(scheduler.delay_check_job())
+    assert calls==[{'mode':'rules'}]
     assert len(notices)==2
     pm=next(row for row in notices if row['target_role']=='pm')
     assert pm['target_user_id']=='assigned-pm' and pm['project_id']=='p'
@@ -177,3 +183,42 @@ def test_index_is_kept_between_5_and_98():
     """Thesis Section 4.4.3: the delay index never reports certainty (0 or 100)."""
     high = assessment(total_budget=100, spent_cost=100, completion_percentage=10)
     assert high['delay_risk'] == 98
+
+
+def test_project_past_planned_finish_is_already_delayed():
+    result=assessment(start_date=TODAY-timedelta(days=200),end_date=TODAY-timedelta(days=30),completion_percentage=90,
+        milestones=[{'due_date':TODAY-timedelta(days=100),'status':'Completed','completion_percentage':100}]*6+
+                   [{'due_date':TODAY-timedelta(days=30),'status':'In Progress','completion_percentage':40}],
+        total_budget=100,spent_cost=88)
+    assert result['delay_risk']==98 and result['risk_level']=='High'
+    assert result['is_already_delayed'] and result['days_past_planned_finish']==30
+    assert result['recommendation'].startswith('Project is already delayed')
+
+
+def test_planned_progress_follows_budget_weighted_milestone_plan():
+    start=TODAY-timedelta(days=20)
+    rows=[{'due_date':TODAY-timedelta(days=10),'allocated_budget':300,'status':'Completed','completion_percentage':100},
+          {'due_date':TODAY+timedelta(days=10),'allocated_budget':100,'status':'In Progress','completion_percentage':20}]
+    result=assessment(start_date=start,end_date=TODAY+timedelta(days=100),completion_percentage=80,milestones=rows)
+    # planned = (300*1 + 100*0.5)/400 = 87.5%; recorded 80% -> 7.5 points behind
+    assert result['planned_completion']==87.5
+    assert result['components'][0]['score']==pytest.approx(18.75)
+
+
+def test_overdue_milestone_is_scaled_by_work_remaining():
+    nearly=assessment(milestones=[{'due_date':TODAY-timedelta(days=30),'status':'In Progress','completion_percentage':90}])
+    untouched=assessment(milestones=[{'due_date':TODAY-timedelta(days=30),'status':'Pending'}])
+    assert nearly['components'][1]['score']==pytest.approx(10)
+    assert untouched['components'][1]['score']==100
+
+
+def test_no_milestone_due_yet_is_zero_not_missing():
+    result=assessment(milestones=[{'due_date':TODAY+timedelta(days=5)}])
+    assert result['components'][1]['score']==0 and result['delay_risk']==5
+
+
+def test_cost_forecast_waits_for_ten_percent_completion_but_scores_real_overspend():
+    early=assessment(total_budget=100,spent_cost=20,completion_percentage=2)
+    assert early['delay_risk'] is None and 'Too early' in early['components'][3]['reason']
+    over=assessment(total_budget=100,spent_cost=110,completion_percentage=5)
+    assert over['components'][3]['score']==pytest.approx(30)

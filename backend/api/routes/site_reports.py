@@ -22,6 +22,12 @@ class MaterialUsed(BaseModel):
     material_id: Optional[str] = Field(default=None, max_length=64)
 
 
+class MilestoneProgress(BaseModel):
+    milestone_id: str = Field(min_length=1, max_length=64)
+    # Whole percent reached by the end of the report day; the database checks it only moves forward.
+    completion_percentage: int = Field(ge=0, le=100)
+
+
 class SiteReportCreate(BaseModel):
     project_id: str
     site_id: Optional[str] = None
@@ -31,6 +37,15 @@ class SiteReportCreate(BaseModel):
     materials_used: Optional[List[MaterialUsed]] = None
     photos: Optional[List[str]] = None    # Cloudinary URLs
     blockers: Optional[str] = None
+    milestone_progress: Optional[List[MilestoneProgress]] = Field(default=None, max_length=50)
+
+    @field_validator("milestone_progress")
+    @classmethod
+    def unique_milestones(cls, value):
+        ids = [m.milestone_id for m in value or []]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Each milestone can be updated only once in a report")
+        return value
 
     @field_validator("date")
     @classmethod
@@ -123,12 +138,17 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
         }
 
         uses_stock = any(m.material_id for m in (payload.materials_used or []))
-        if uses_stock:
-            # Saves the report and deducts the used stock together, or neither.
+        progress = [m.model_dump() for m in payload.milestone_progress or []]
+        if progress:
+            report_data["milestone_progress"] = progress
+        if uses_stock or progress:
+            # Saves the report, deducts the used stock and moves milestone progress together, or none of them.
             saved = supabase.rpc("submit_site_report_with_usage", {"p_report": report_data}).execute().data
             report = saved[0] if isinstance(saved, list) and saved else saved
             if not report:
                 raise HTTPException(status_code=400, detail="Failed to create site report")
+            if progress and "milestone_progress" not in report:
+                _logging.getLogger(__name__).error("Site report saved but milestone progress ignored: run migration 20261209_site_report_milestone_progress.sql")
             try:
                 # New usage changes the average daily usage, so refresh this project's reorder points.
                 supabase.rpc("recalculate_reorder_points", {"p_project_id": payload.project_id}).execute()
@@ -146,6 +166,12 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
             if proj.data:
                 project = proj.data[0]
                 project_name = project.get("name", "your project")
+                moved = (report.get("milestone_progress") or []) if isinstance(report, dict) else []
+                progress_note = ""
+                if moved:
+                    progress_note = " Progress: " + "; ".join(
+                        f"{m.get('title') or 'Milestone'} {float(m.get('from') or 0):g}% → {float(m.get('to') or 0):g}%" + (" (completed)" if m.get("completed") else "")
+                        for m in moved) + "."
                 notifications_to_add = []
                 if project.get("pm_id"):
                     notifications_to_add.append({
@@ -154,7 +180,7 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
                         "target_user_id": project["pm_id"],
                         "target_role": "pm",
                         "title": "New Site Report",
-                        "message": f"A new daily site report has been submitted for '{project_name}' on {payload.date}.",
+                        "message": f"A new daily site report has been submitted for '{project_name}' on {payload.date}.{progress_note}",
                         "type": "general",
                         "is_read": False,
                     })
@@ -165,7 +191,7 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
                         "target_user_id": project["client_id"],
                         "target_role": "client",
                         "title": "Site Update Available",
-                        "message": f"Your site manager has submitted a progress report for '{project_name}' on {payload.date}.",
+                        "message": f"Your site manager has submitted a progress report for '{project_name}' on {payload.date}.{progress_note}",
                         "type": "general",
                         "is_read": False,
                     })
@@ -188,7 +214,7 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
         if code == "42501":
             raise HTTPException(status_code=403, detail=err_msg)
         if code == "PGRST202" or "submit_site_report_with_usage" in err_msg:
-            raise HTTPException(status_code=503, detail="Stock usage needs the latest database update (20261201_site_report_stock_usage.sql).")
+            raise HTTPException(status_code=503, detail="Site reports need the latest database update (20261209_site_report_milestone_progress.sql).")
         raise HTTPException(status_code=500, detail=err_msg)
 
 
@@ -222,12 +248,7 @@ def get_site_reports(project_id: str, current_user: dict = Depends(get_current_u
 
     try:
         res = supabase.table("site_reports") \
-            .select("""
-                id, project_id, site_id, site_manager_id, date,
-                work_completed, workers_present_count, materials_used,
-                photos, blockers, created_at,
-                site_manager:profiles!site_manager_id(full_name, avatar_url)
-            """) \
+            .select("*, site_manager:profiles!site_manager_id(full_name, avatar_url)") \
             .eq("project_id", project_id) \
             .order("date", desc=True) \
             .execute()
