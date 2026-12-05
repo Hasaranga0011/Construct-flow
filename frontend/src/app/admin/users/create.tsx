@@ -34,6 +34,8 @@ export default function AdminUsersCreatePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  // Off: the account is ready at once with this password (for staff and workers without a reachable email).
+  const [sendInvite, setSendInvite] = useState(true);
   const [selectedRole, setSelectedRole] = useState('');
   const [contactNumber, setContactNumber] = useState('');
   const [isPhoneValid, setIsPhoneValid] = useState(true);
@@ -82,6 +84,7 @@ export default function AdminUsersCreatePage() {
   };
 
   const resetForm = useCallback(() => {
+    setSendInvite(true);
     setFullName('');
     setEmail('');
     setPassword('');
@@ -131,7 +134,7 @@ export default function AdminUsersCreatePage() {
         password,
         role: selectedRole,
         contact_number: contactNumber || null,
-        send_email: true,
+        send_email: sendInvite,
         worker_type: selectedRole === 'worker' ? workerType : null,
         daily_rate: selectedRole === 'worker' ? dailyRate : null
       };
@@ -169,7 +172,11 @@ export default function AdminUsersCreatePage() {
       const tempPass = data?.temporary_password || password || null;
       const rateLimited = Boolean(data?.email_delivery?.rate_limited);
 
-      if (emailSent) {
+      if (!sendInvite) {
+        notify('Success', `${fullName} created. They can sign in now with ${email} and the password you set.`);
+        resetForm();
+        router.back();
+      } else if (emailSent) {
         notify('Success', `${fullName} created! Supabase invitation email delivered to ${email}.`);
         resetForm();
         router.back();
@@ -259,6 +266,24 @@ export default function AdminUsersCreatePage() {
                 <Ionicons name={showConfirmPassword ? 'eye-off' : 'eye'} size={20} color="#9CA3AF" />
               </Pressable>
             </View>
+
+            <Pressable
+              style={{ minHeight: 44 }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: sendInvite }}
+              onPress={() => setSendInvite(v => !v)}
+              className="flex-row items-start mb-4"
+            >
+              <Ionicons name={sendInvite ? 'checkbox' : 'square-outline'} size={22} color={sendInvite ? '#F97316' : '#9CA3AF'} />
+              <View className="flex-1 ml-2">
+                <Text maxFontSizeMultiplier={1.3} className="text-sm font-semibold text-gray-800">Send invitation email</Text>
+                <Text maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mt-0.5">
+                  {sendInvite
+                    ? 'The user confirms their email from the invitation before signing in.'
+                    : 'No email is sent. The account is active now and the user signs in with the password above. Use this for workers or staff without a working email.'}
+                </Text>
+              </View>
+            </Pressable>
 
             <PhoneInput
               label="Contact Number"
