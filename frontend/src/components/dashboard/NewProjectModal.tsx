@@ -19,6 +19,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { formatMoney } from '../../utils/format';
 import { downloadBoqTemplateXlsx } from '../../utils/boqDownload';
 import { getFreshAccessToken } from '../../services/api';
+import { BoqEditor } from '@/components/projects/BoqEditor';
+import { notify } from '@/utils/notify';
 import { MAX_DURATION_DAYS, EditableMilestone, recalculateScheduleFromStart, seedMilestonesFromBoq, isValidYMD, addDaysToYMD, getTodayYMD } from '../../utils/boqSchedule';
 
 type NewProjectModalProps = {
@@ -65,6 +67,14 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const formScrollRef = useRef<any>(null);
+  // Errors must be seen even when the user is at the bottom of the long form:
+  // show a popup, keep the message in the banner, and scroll the form back to it.
+  const showError = (message: string) => {
+    setErrorMsg(message);
+    try { formScrollRef.current?.scrollTo?.({ y: 0, animated: true }); } catch {}
+    notify('Could not create project', message);
+  };
 
   // Milestones State
   const [milestones, setMilestones] = useState<EditableMilestone[]>([]);
@@ -394,13 +404,13 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
   const handleCreate = async () => {
     if (!name || !location || !startDate || !endDate) {
-      setErrorMsg('Please fill in all required fields (Name, Location, Start and End dates)');
+      showError('Please fill in all required fields (Name, Location, Start and End dates)');
       return;
     }
 
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-      setErrorMsg('Dates must be in YYYY-MM-DD format');
+      showError('Dates must be in YYYY-MM-DD format');
       return;
     }
 
@@ -560,7 +570,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       onClose();
     } catch (e: any) {
       const readable = typeof e === 'object' && e !== null ? (e.message || String(e)) : String(e);
-      setErrorMsg(readable || 'Failed to create project');
+      showError(readable || 'Failed to create project');
     } finally {
       setLoading(false);
     }
@@ -593,6 +603,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
           {/* Scrollable Body */}
           <ScrollView
+            ref={formScrollRef}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ padding: 24, paddingBottom: 28 }}
             style={{ flex: 1, minWidth: 0, minHeight: 0 }}
@@ -703,6 +714,14 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                     </Text>
                   </View>
 
+                  {boqData && (
+                    <View className="mb-3">
+                      <BoqEditor value={boqData} onChange={next => {
+                        if (Number(next.total_budget) !== Number(boqData.total_budget)) setTotalBudget(previous => String(Number(previous || boqData.total_budget || 0) + Number(next.total_budget) - Number(boqData.total_budget)));
+                        setBoqData(next);
+                      }} />
+                    </View>
+                  )}
                   {!boqData ? (
                     <View className="bg-white border border-dashed border-gray-300 rounded-xl p-3 items-center">
                       <Ionicons name="cloud-upload-outline" size={24} color="#9CA3AF" />
@@ -1121,7 +1140,12 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
           {/* Sticky Modal Action Footer */}
           <View className="flex-shrink-0 border-t border-gray-100 bg-gray-50 px-6 py-4 flex-row flex-wrap items-center justify-between gap-3">
             <View className="flex-row items-center">
-              {boqData ? (
+              {errorMsg ? (
+                <View className="flex-row items-center bg-red-50 border border-red-200 px-3 py-1.5 rounded-lg max-w-[420px]">
+                  <Ionicons name="alert-circle" size={16} color="#DC2626" />
+                  <Text numberOfLines={2} style={{ flexShrink: 1, minWidth: 0 }} className="text-xs font-semibold text-red-700 ml-1.5">{errorMsg}</Text>
+                </View>
+              ) : boqData ? (
                 <View className="flex-row items-center bg-green-50 border border-green-200 px-3 py-1.5 rounded-lg">
                   <Ionicons name="checkmark-circle" size={16} color="#16A34A" />
                   <Text className="text-xs font-semibold text-green-700 ml-1.5">

@@ -16,6 +16,7 @@ import { formatMoney } from '../../../utils/format';
 import { ProjectImage } from '@/components/common/ProjectImage';
 import { RoleAvatar } from '@/components/common/RoleAvatar';
 import { useAuth } from '@/context/AuthContext';
+import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 
 export default function AdminProjectsList() {
   const router = useRouter();
@@ -28,6 +29,9 @@ export default function AdminProjectsList() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'archived'>('active');
   const { isMobile } = useResponsive();
+  // One create-project form for the whole app: the same modal as the dashboard.
+  const [showCreate, setShowCreate] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -91,7 +95,7 @@ export default function AdminProjectsList() {
       isMounted = false;
       supabase.removeChannel(channel);
     };
-  }, [isPM, user?.id]);
+  }, [isPM, user?.id, reloadKey]);
 
 
 
@@ -111,7 +115,7 @@ export default function AdminProjectsList() {
   return (
     <View className="flex-1 bg-gray-50">
       <View className="flex-1 flex-col min-h-0 overflow-hidden">
-        <TopNav title="Projects" showAction={!isPM} actionLabel="+ New Project" onActionPress={() => router.push('/admin/projects/create')} />
+        <TopNav title="Projects" showAction={!isPM} actionLabel="+ New Project" onActionPress={() => setShowCreate(true)} />
       <View className="px-4 pt-3"><TableSortControl sort={tableSort}/></View>
 
         <ScrollView keyboardShouldPersistTaps="handled" className={`flex-1 ${isMobile ? 'px-4 py-4' : 'px-8 py-6'}`} showsVerticalScrollIndicator={false}>
@@ -275,6 +279,13 @@ export default function AdminProjectsList() {
         </View>
         </ScrollView>
       </View>
+      {!isPM && (
+        <NewProjectModal
+          visible={showCreate}
+          onClose={() => setShowCreate(false)}
+          onSuccess={() => setReloadKey(k => k + 1)}
+        />
+      )}
     </View>
   );
 }
