@@ -6,15 +6,17 @@ import { api, clearApiCache } from '@/services/api';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { Button, Card, EmptyState, ErrorState, FormField, FormModal, InlineNotice, LoadingState } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorState, FormField, FormModal, InlineNotice, LoadingState, Select } from '@/components/ui';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import { formatMoney } from '@/utils/format';
 import { validReportDate } from '@/utils/siteWorkflow';
 
-type Payment = { id: string; description: string; amount: number; due_date: string; status: string; paid_at?: string; evidence?: string };
+type Payment = { id: string; description: string; amount: number; due_date: string; status: string; paid_at?: string; evidence?: string; stage_title?: string; stage_progress?: number | null };
+type Stage = { id: string; title: string; status?: string; completion_percentage?: number | null };
+type Summary = { contract_value: number | null; approved_variations: number; scheduled: number; received: number; outstanding: number; overdue: number; not_yet_scheduled: number | null };
 type Variation = { id: string; title: string; description: string; amount: number; status: string };
-type Data = { payments: Payment[]; variations: Variation[] };
+type Data = { payments: Payment[]; variations: Variation[]; stages?: Stage[]; summary?: Summary };
 export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const { role } = useAuth();
   const manager = role === 'admin' || role === 'pm';
@@ -33,8 +35,9 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [boqItemId, setBoqItemId] = useState('');
+  const [stageId, setStageId] = useState('');
   const open = (kind: 'payment' | 'variation') => {
-    setBoqItemId('');
+    setBoqItemId(''); setStageId('');
     setMode(kind); setTitle(''); setDescription(''); setAmount(''); setDate(''); setError(''); setMessage('');
   };
   const save = async () => {
@@ -47,7 +50,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
     setBusy(true); setError('');
     try {
       if (mode === 'verify') await api.post(`/workflow/payments/${selected!.id}/verify`, { amount: Number(selected!.amount), evidence: evidence.trim() });
-      else await api.post(`/workflow/projects/${projectId}/commercial`, { boq_item_id: boqItemId || undefined, kind: mode, description: description.trim(), title: mode === 'variation' ? title.trim() : undefined, amount: Number(amount), due_date: mode === 'payment' ? date : undefined });
+      else await api.post(`/workflow/projects/${projectId}/commercial`, { boq_item_id: mode === 'variation' ? boqItemId || undefined : undefined, milestone_id: mode === 'payment' ? stageId || undefined : undefined, kind: mode, description: description.trim(), title: mode === 'variation' ? title.trim() : undefined, amount: Number(amount), due_date: mode === 'payment' ? date : undefined });
       setMessage(mode === 'verify' ? 'Payment verified and recorded as paid.' : mode === 'payment' ? 'Payment added to this project’s schedule.' : 'Variation submitted for the project client’s approval.');
       setMode(null); resource.retry();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save. Please retry.'); }
@@ -66,16 +69,36 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   if (resource.loading && !resource.data) return <LoadingState message="Loading payments and variations…" />;
   if (resource.error && !resource.data) return <ErrorState message={resource.error} onRetry={resource.retry} />;
   const data = resource.data || { payments: [], variations: [] };
+  const summary = data.summary;
+  const contract = Number(summary?.contract_value || 0);
+  const remaining = summary?.not_yet_scheduled ?? null;
+  const stages = data.stages || [];
   return <View>
     <InlineNotice message={message} tone="success" />
     {!mode && <InlineNotice message={error || resource.error || ''} />}
+    {summary && <Card>
+      <Text className="text-xl font-bold text-brand-text dark:text-white mb-3">Contract account</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {[
+          { label: 'Contract value', value: summary.contract_value, note: summary.approved_variations ? `incl. ${formatMoney(summary.approved_variations)} approved variations` : '' },
+          { label: 'Received', value: summary.received, tone: 'text-green-700' },
+          { label: 'Outstanding', value: summary.outstanding },
+          ...(summary.overdue > 0 ? [{ label: 'Overdue', value: summary.overdue, tone: 'text-red-700' }] : []),
+          ...(manager && remaining !== null ? [{ label: 'Not yet scheduled', value: remaining, tone: remaining < 0 ? 'text-red-700' : 'text-slate-700' }] : []),
+        ].map(item => <View key={item.label} style={{ flexGrow: 1, flexBasis: 150, minWidth: 0 }} className="rounded-xl border border-slate-100 dark:border-slate-800 p-3">
+          <Text className="text-xs font-semibold uppercase text-slate-500">{item.label}</Text>
+          <Text className={`text-lg font-bold mt-1 ${item.tone || 'text-brand-text dark:text-white'}`}>{item.value === null || item.value === undefined ? '—' : formatMoney(Number(item.value))}</Text>
+          {item.note ? <Text className="text-xs text-slate-500 mt-1">{item.note}</Text> : null}
+        </View>)}
+      </View>
+    </Card>}
     <Card>
       <View className="flex-row flex-wrap items-center justify-between gap-3 mb-4">
         <View className="flex-1 min-w-0"><Text className="text-xl font-bold text-brand-text dark:text-white">Payment schedule</Text><Text className="text-sm text-slate-500 mt-1">Scheduled amounts and verified payments for this project.</Text></View>
         {manager && <Button label="Add payment" size="compact" onPress={() => open('payment')} />}
       </View>
       {!data.payments.length ? <EmptyState title="No payments scheduled" message={manager ? 'Add the client’s agreed payment stages and due dates.' : 'Your project manager will add the agreed payment stages here.'} icon="wallet-outline" /> : data.payments.map(row => <View key={row.id} className="py-4 border-b border-slate-100 dark:border-slate-800">
-        <View className="flex-row flex-wrap items-start justify-between gap-3"><View className="flex-1 min-w-0"><Text className="font-semibold text-brand-text dark:text-white">{row.description}</Text><Text className="text-sm text-slate-500 mt-1">Due {row.due_date || 'Not scheduled'}</Text></View><StatusBadge status={row.status} /></View>
+        <View className="flex-row flex-wrap items-start justify-between gap-3"><View className="flex-1 min-w-0"><Text className="font-semibold text-brand-text dark:text-white">{row.description}</Text><Text className="text-sm text-slate-500 mt-1">Due {row.due_date || 'Not scheduled'}</Text>{row.stage_title ? <Text className="text-sm text-slate-500 mt-1">Stage: {row.stage_title}{row.stage_progress !== null && row.stage_progress !== undefined ? ` · ${row.stage_progress}% complete` : ''}</Text> : null}</View><StatusBadge status={row.status} /></View>
         <Text className="font-bold text-lg text-brand-text dark:text-white mt-3">{formatMoney(Number(row.amount))}</Text>
         {row.status === 'Paid' && <Text className="text-sm text-green-800 mt-2">Payment verified{row.paid_at ? ` · ${row.paid_at.slice(0, 10)}` : ''}</Text>}
         {manager && ['Pending', 'Overdue'].includes(row.status) && <View className="mt-3 self-start"><Button label="Verify payment" variant="secondary" size="compact" onPress={() => { setSelected(row); setEvidence(''); setError(''); setMode('verify'); }} /></View>}
@@ -92,7 +115,18 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
     </Card>
     <FormModal visible={!!mode} title={mode === 'verify' ? 'Verify client payment' : mode === 'payment' ? 'Add payment stage' : 'Add variation'} onClose={() => setMode(null)} onSubmit={() => void save()} submitLabel={mode === 'verify' ? 'Confirm payment received' : mode === 'payment' ? 'Save payment stage' : 'Submit for client approval'} busy={busy} size="lg">
       <InlineNotice message={error} />
-      {mode !== 'verify' && <BoqItemSelect projectId={projectId} value={boqItemId} onChange={(id, row) => { setBoqItemId(id); if (row) { setDescription(row.description); setAmount(String(row.amount || 0)); if (mode === 'variation') setTitle(row.description); } }} />}
+      {mode === 'payment' && <View className="gap-2 my-3">
+        <Text className="font-semibold text-brand-text dark:text-white">Linked stage (optional)</Text>
+        <Select value={stageId} placeholder="No stage (advance or retention)" options={[{ value: '', label: 'No stage (advance or retention)' }, ...stages.map(st => ({ value: st.id, label: `${st.title}${st.completion_percentage !== null && st.completion_percentage !== undefined ? ` · ${st.completion_percentage}% complete` : ''}` }))]}
+          onValueChange={id => { setStageId(id); const st = stages.find(x => x.id === id); if (st && !description.trim()) setDescription(`${st.title} completion payment`); }} />
+        <Text className="text-xs text-slate-500">Link the payment to the stage that must be finished before the client pays. Leave empty for an advance or retention payment.</Text>
+        {contract > 0 && <View className="flex-row flex-wrap items-center gap-2 mt-1">
+          <Text className="text-xs text-slate-600">Share of contract ({formatMoney(contract)}):</Text>
+          {[10, 20, 30].map(pct => <Button key={pct} label={`${pct}%`} size="compact" variant="ghost" onPress={() => setAmount(String(Math.round(contract * pct) / 100))} />)}
+        </View>}
+        {remaining !== null && <Text className={`text-xs ${remaining <= 0 ? 'text-red-700' : 'text-slate-500'}`}>Not yet scheduled: {formatMoney(remaining)}</Text>}
+      </View>}
+      {mode === 'variation' && <BoqItemSelect projectId={projectId} value={boqItemId} onChange={(id, row) => { setBoqItemId(id); if (row) { setDescription(row.description); setAmount(String(row.amount || 0)); if (mode === 'variation') setTitle(row.description); } }} />}
       {mode === 'verify' ? <><Text className="font-semibold text-lg text-brand-text dark:text-white mb-4">{selected?.description} · {formatMoney(Number(selected?.amount || 0))}</Text><Text className="text-slate-600 mb-4">Check the bank record and confirm the full scheduled amount before marking it paid.</Text><FormField label="Payment evidence" accessibilityLabel="Payment evidence" value={evidence} onChangeText={setEvidence} multiline style={{ minHeight: 100 }} maxLength={2000} placeholder="Bank transaction reference and verification notes" /></> : <>
         {mode === 'variation' && <FormField label="Variation title" value={title} onChangeText={setTitle} maxLength={200} placeholder="e.g. Additional boundary wall" />}
         <FormField label={mode === 'payment' ? 'Payment description' : 'Scope and reason'} value={description} onChangeText={setDescription} multiline maxLength={2000} style={{ minHeight: 64 }} placeholder={mode === 'payment' ? 'e.g. Foundation stage payment' : 'Describe what changes and why it is required'} />

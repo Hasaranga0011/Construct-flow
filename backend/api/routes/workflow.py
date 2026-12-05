@@ -43,6 +43,7 @@ def client_cost_records(current_user: dict = Depends(get_current_user)):
 
 class CommercialCreate(BaseModel):
     boq_item_id: Optional[UUID] = None
+    milestone_id: Optional[UUID] = None  # payment stage linked to a project stage (optional)
     kind: str = Field(pattern="^(payment|variation)$")
     description: str = Field(min_length=3, max_length=2000)
     title: Optional[str] = Field(default=None, min_length=3, max_length=200)
@@ -58,12 +59,51 @@ def commercial_records(project_id: str, current_user: dict = Depends(get_current
     if current_user["role"] not in {"super_admin", "pm", "client"}:
         raise HTTPException(403, "Project financial access required")
     try:
-        return {
-            "payments": client.table("client_payment_schedule").select("*").eq("project_id", project_id).order("due_date").limit(500).execute().data or [],
-            "variations": client.table("variation_orders").select("*").eq("project_id", project_id).order("created_at", desc=True).limit(500).execute().data or [],
-        }
+        payments = client.table("client_payment_schedule").select("*").eq("project_id", project_id).order("due_date").limit(500).execute().data or []
+        variations = client.table("variation_orders").select("*").eq("project_id", project_id).order("created_at", desc=True).limit(500).execute().data or []
+        project = (client.table("projects").select("total_budget").eq("id", project_id).limit(1).execute().data or [{}])[0]
+        stages = client.table("milestones").select("id,title,status,completion_percentage,due_date").eq("project_id", project_id).order("due_date").limit(200).execute().data or []
     except Exception as exc:
         raise HTTPException(503, "Unable to load project payments and variations") from exc
+    return commercial_view(payments, variations, project.get("total_budget"), stages)
+
+
+def commercial_view(payments, variations, contract_value, stages, today=None):
+    """Payment schedule as a contract statement: overdue flags and paid / outstanding totals."""
+    today = today or datetime.now(ZoneInfo("Asia/Colombo")).date()
+    names = {s["id"]: s for s in stages}
+    rows = []
+    for row in payments:
+        row = dict(row)
+        due = str(row.get("due_date") or "")[:10]
+        # A pending stage past its due date is overdue (shown, not stored, so it clears once paid).
+        if row.get("status") == "Pending" and due and due < today.isoformat():
+            row["status"] = "Overdue"
+        stage = names.get(row.get("milestone_id"))
+        if stage:
+            row["stage_title"] = stage.get("title")
+            row["stage_progress"] = stage.get("completion_percentage")
+        rows.append(row)
+    def total(items, keep):
+        return round(sum(float(r.get("amount") or 0) for r in items if keep(r)), 2)
+    live = lambda r: r.get("status") != "Waived"
+    scheduled = total(rows, live)
+    received = total(rows, lambda r: r.get("status") == "Paid")
+    contract = float(contract_value) if contract_value not in (None, "") else None
+    return {
+        "payments": rows,
+        "variations": variations,
+        "stages": [{"id": s["id"], "title": s.get("title"), "status": s.get("status"), "completion_percentage": s.get("completion_percentage")} for s in stages],
+        "summary": {
+            "contract_value": contract,
+            "approved_variations": total(variations, lambda r: r.get("status") == "Approved"),
+            "scheduled": scheduled,
+            "received": received,
+            "outstanding": round(scheduled - received, 2),
+            "overdue": total(rows, lambda r: r.get("status") == "Overdue"),
+            "not_yet_scheduled": None if contract is None else round(contract - scheduled, 2),
+        },
+    }
 
 
 @router.post("/projects/{project_id}/commercial")
