@@ -265,6 +265,7 @@ class PredictResponse(BaseModel):
     ml_correction_factor: Optional[float] = None
     cost_breakdown: Optional[Dict[str, Any]] = None
     quantities_summary: Optional[Dict[str, Any]] = None
+    price_basis: Optional[Dict[str, Any]] = None             # where bottom-up unit prices came from
     real_projects_count: Optional[int] = 0
     validation_mape: Optional[float] = None
     validation_status: Optional[str] = None
@@ -325,7 +326,12 @@ def predict_cost(
 
     # 2. Regional data availability note
     real_count = hybrid_res.get("real_projects_count", 0)
-    location_note = f"Trained on {hybrid_res.get('training_samples', 0)} independently verified projects. Current verified training repository: {real_count}."
+    total_rows = int(hybrid_res.get('training_samples', 0) or 0)
+    synthetic_rows = max(total_rows - int(real_count or 0), 0)
+    location_note = (
+        f"Exploratory model: trained on {real_count} illustrative sample records plus {synthetic_rows} synthetic rows "
+        f"({total_rows} rows). Accuracy on real projects is not yet established."
+    )
     if hybrid_res.get('prediction_warnings'):
         location_note += ' Review required: ' + '; '.join(hybrid_res['prediction_warnings']) + '. Prediction range is unavailable outside training coverage.'
     try:
@@ -347,6 +353,7 @@ def predict_cost(
         estimated_range_max=hybrid_res["estimated_range_max_lkr"],
         estimated_range_display=hybrid_res["estimated_range_display"],
         bottom_up_estimate=hybrid_res["bottom_up_estimate_lkr"],
+        price_basis=hybrid_res.get("price_basis"),
         ml_correction_factor=hybrid_res["ml_correction_factor"],
         cost_breakdown=hybrid_res["cost_breakdown"],
         quantities_summary=hybrid_res["quantities_summary"],
