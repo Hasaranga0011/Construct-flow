@@ -265,6 +265,7 @@ class PredictResponse(BaseModel):
     ml_correction_factor: Optional[float] = None
     cost_breakdown: Optional[Dict[str, Any]] = None
     quantities_summary: Optional[Dict[str, Any]] = None
+    price_basis: Optional[Dict[str, Any]] = None             # where bottom-up unit prices came from
     real_projects_count: Optional[int] = 0
     validation_mape: Optional[float] = None
     validation_status: Optional[str] = None
@@ -347,6 +348,7 @@ def predict_cost(
         estimated_range_max=hybrid_res["estimated_range_max_lkr"],
         estimated_range_display=hybrid_res["estimated_range_display"],
         bottom_up_estimate=hybrid_res["bottom_up_estimate_lkr"],
+        price_basis=hybrid_res.get("price_basis"),
         ml_correction_factor=hybrid_res["ml_correction_factor"],
         cost_breakdown=hybrid_res["cost_breakdown"],
         quantities_summary=hybrid_res["quantities_summary"],

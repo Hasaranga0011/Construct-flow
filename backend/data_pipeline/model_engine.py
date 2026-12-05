@@ -44,6 +44,8 @@ from services.historical_data_service import (
     get_all_real_projects,
     get_real_projects_count,
     get_construction_price_index,
+    get_escalation_factor,
+    get_recent_material_price,
     SRI_LANKA_DISTRICTS,
     DISTRICTS_LOWER,
     PROJECT_TYPES,
@@ -76,7 +78,8 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 COST_MODEL_PKL = MODELS_DIR / "cost_predictor.pkl"
 COST_META_JSON = MODELS_DIR / "cost_predictor_meta.json"
 
-# Base rate benchmarks per sqft in LKR (2025-2026 market rates)
+# Base rate per sqft in LKR. These are the author's working assumptions, not fitted to real data;
+# every value and its source/status is listed in backend/models/COST_ASSUMPTIONS.md.
 BASE_RATES_BY_TYPE = {
     "Residential House": 11_500.0,
     "Commercial Building": 18_000.0,
@@ -104,6 +107,10 @@ DISTRICT_MULTIPLIERS = {
     "Badulla": 1.03, "Monaragala": 0.96, "Ratnapura": 1.01,
     "Kegalle": 1.02,
 }
+
+# Default unit prices for the bottom-up estimate (2025 base, LKR): cement per bag, steel per kg,
+# sand and aggregate per cube. Assumptions; replaced by recorded PO prices when available.
+DEFAULT_MATERIAL_PRICES = {"cement": 2_350.0, "steel": 290.0, "sand": 24_000.0, "aggregate": 22_000.0}
 
 # Sri Lanka standard daily labour rate
 STANDARD_DAILY_LABOUR_RATE = 3_500.0
@@ -145,7 +152,7 @@ def compute_hybrid_bottom_up(
 
     # Time escalation from CIDA price indices (Base 2025: 246.0)
     target_year = int(cost_year) if cost_year else datetime.date.today().year
-    escalation_factor = get_construction_price_index(target_year) / 246.0
+    escalation_factor, escalation_source = get_escalation_factor(target_year)
 
     # Physical quantity proxies per sqft
     cement_bags = floor_area_sqft * 0.38
@@ -154,10 +161,24 @@ def compute_hybrid_bottom_up(
     aggregate_cubes = floor_area_sqft * 0.015
 
     # Current unit prices in LKR
-    cement_cost = cement_bags * 2_350.0 * dist_mult * escalation_factor
-    steel_cost = steel_kg * 290.0 * dist_mult * escalation_factor
-    sand_cost = sand_cubes * 24_000.0 * dist_mult * escalation_factor
-    aggregate_cost = aggregate_cubes * 22_000.0 * dist_mult * escalation_factor
+    # Unit prices: recent supplier-confirmed PO prices when there is enough evidence,
+    # otherwise the documented default (see backend/models/COST_ASSUMPTIONS.md).
+    unit_prices: Dict[str, float] = {}
+    price_sources: Dict[str, str] = {}
+    for key, default in DEFAULT_MATERIAL_PRICES.items():
+        recorded = get_recent_material_price(key, default)
+        if recorded:
+            unit_prices[key] = recorded["price"]  # already a local market price
+            price_sources[key] = f"recorded PO prices (median of {recorded['records']}, last 12 months)"
+        else:
+            unit_prices[key] = default * dist_mult * escalation_factor
+            price_sources[key] = "default assumption"
+    price_sources["escalation"] = escalation_source
+
+    cement_cost = cement_bags * unit_prices["cement"]
+    steel_cost = steel_kg * unit_prices["steel"]
+    sand_cost = sand_cubes * unit_prices["sand"]
+    aggregate_cost = aggregate_cubes * unit_prices["aggregate"]
 
     # Finishes, MEP, masonry
     finishes_base = 2_800.0 * qual_mult * dist_mult * escalation_factor
@@ -194,6 +215,8 @@ def compute_hybrid_bottom_up(
             "worker_days": round(worker_days, 1),
             "daily_labour_rate_lkr": STANDARD_DAILY_LABOUR_RATE,
         },
+        "unit_prices_lkr": {k: round(v, 2) for k, v in unit_prices.items()},
+        "price_sources": price_sources,
     }
 
 
@@ -732,6 +755,7 @@ def predict_cost_hybrid(
         "ml_correction_factor": correction_factor,
         "cost_breakdown": bottom_up["breakdown"],
         "quantities_summary": bottom_up["quantities"],
+        "price_basis": {"unit_prices_lkr": bottom_up.get("unit_prices_lkr", {}), "sources": bottom_up.get("price_sources", {})},
         "district": canonical_district,
         "real_projects_count": meta.get("real_projects_count", 0),
         "validation_mape": meta.get("validation_mape"),

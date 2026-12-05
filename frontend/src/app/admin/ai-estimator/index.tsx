@@ -398,6 +398,19 @@ export default function AdminAiEstimatorPage() {
                     </View>
                   ))}
                 </View>
+                {result.price_basis?.sources ? (
+                  <View style={{ marginTop: 14, backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
+                    <Text maxFontSizeMultiplier={1.3} style={{ color: '#fff', fontSize: 11, fontWeight: '700', marginBottom: 2 }}>Bottom-up price basis</Text>
+                    {(['cement', 'steel', 'sand', 'aggregate'] as const).filter(k => result.price_basis.sources[k]).map(k => (
+                      <Text key={k} maxFontSizeMultiplier={1.3} style={{ flexShrink: 1, minWidth: 0, color: 'rgba(255,255,255,0.85)', fontSize: 11 }}>
+                        {k.charAt(0).toUpperCase() + k.slice(1)}: LKR {Number(result.price_basis.unit_prices_lkr?.[k] || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} / {({ cement: 'bag', steel: 'kg', sand: 'cube', aggregate: 'cube' } as Record<string, string>)[k]} · {result.price_basis.sources[k]}
+                      </Text>
+                    ))}
+                    {result.price_basis.sources.escalation ? (
+                      <Text maxFontSizeMultiplier={1.3} style={{ flexShrink: 1, minWidth: 0, color: 'rgba(255,255,255,0.85)', fontSize: 11 }}>Price escalation: {result.price_basis.sources.escalation}</Text>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 {/* Physical BOQ Quantities */}
                 {result.physical_quantities && (

@@ -4,6 +4,7 @@ from typing import Optional
 from uuid import UUID
 from core.notification_helper import create_notifications, create_notification
 from core.database import client_for_token, supabase as admin_supabase, get_service_client
+from core.config import settings
 from core.security import get_current_user, require_manager_or_admin
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
@@ -345,30 +346,40 @@ def approve_po(po_id: str, data: PurchaseOrderApprove, current_user: dict = Depe
 
         order = res.data[0]
 
-        # Record confirmed supplier unit price to material_prices
+        # Record the supplier-confirmed unit price as market evidence for the cost estimator.
+        # Lookups use the service client: a supplier token cannot read project materials under RLS,
+        # which previously stored every price under the generic name "Material".
         try:
             import datetime
-            from services.historical_data_service import record_material_price
-            project = supabase.table("projects").select("is_test").eq("id", order["project_id"]).execute().data or []
+            from services.historical_data_service import record_material_price, DISTRICTS_LOWER
+            lookup = get_service_client() if settings.SUPABASE_SERVICE_ROLE_KEY else supabase
+            project = lookup.table("projects").select("is_test,location").eq("id", order["project_id"]).limit(1).execute().data or []
             if project and project[0].get("is_test"):
                 raise ValueError("Test supplier prices are excluded from market evidence")
             material_name = order.get("item_name") or order.get("material")
-            if not material_name and order.get("material_id"):
-                mat_rows = supabase.table("materials").select("name").eq("id", order["material_id"]).limit(1).execute().data or []
+            material_unit = order.get("unit")
+            if order.get("material_id") and (not material_name or not material_unit):
+                mat_rows = lookup.table("materials").select("name,unit").eq("id", order["material_id"]).limit(1).execute().data or []
                 if mat_rows:
-                    material_name = mat_rows[0].get("name")
+                    material_name = material_name or mat_rows[0].get("name")
+                    material_unit = material_unit or mat_rows[0].get("unit")
+            if not material_name:
+                raise ValueError("Material name unknown; price not recorded")
+            location = str((project[0].get("location") if project else "") or "").lower()
+            district = next((canon for low, canon in DISTRICTS_LOWER.items() if low in location), None)
             supplier_name = current_user.get("full_name")
             if not supplier_name and current_user.get("id"):
-                prof_rows = supabase.table("profiles").select("full_name").eq("id", current_user["id"]).limit(1).execute().data or []
+                prof_rows = lookup.table("profiles").select("full_name").eq("id", current_user["id"]).limit(1).execute().data or []
                 if prof_rows:
                     supplier_name = prof_rows[0].get("full_name")
             record_material_price(
-                material=material_name or "Material",
+                material=material_name,
                 unit_price=float(final_price or 0),
                 supplier_name=supplier_name or "Supplier",
-                district=None,
+                district=district,
                 order_date=datetime.date.today().isoformat(),
                 purchase_order_id=po_id,
+                unit=str(material_unit or "unit"),
             )
         except Exception:
             pass

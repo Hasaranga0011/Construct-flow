@@ -474,7 +474,8 @@ def record_material_price(
             logger.warning("Could not write to Supabase material_prices: %s", e)
 
 
-# CIDA benchmark construction material price index by year (Base: 2020 = 100.0)
+# Approximate construction price index by year (Base: 2020 = 100.0). Not yet checked against
+# official CIDA publications; see backend/models/COST_ASSUMPTIONS.md.
 CIDA_ANNUAL_PRICE_INDICES = {
     2020: 100.0,
     2021: 114.5,
@@ -484,6 +485,123 @@ CIDA_ANNUAL_PRICE_INDICES = {
     2025: 246.0,
     2026: 255.0,
 }
+
+
+# ---------------------------------------------------------------------------
+# Live price evidence for the bottom-up estimate
+# ---------------------------------------------------------------------------
+# Supplier-confirmed PO prices (material_prices) replace the default unit prices once there is
+# enough recent evidence, and imported CIDA indices replace the built-in index for escalation.
+# The Random Forest is not affected: its price_index feature keeps the built-in table it was trained on.
+
+MATERIAL_PRICE_KEYS: Dict[str, Dict[str, Any]] = {
+    "cement": {"keywords": ["cement"], "units": {"bag": 1.0, "bags": 1.0, "nos": 1.0}},
+    "steel": {"keywords": ["steel", "rebar", "tor bar", "reinforcement"],
+              "units": {"kg": 1.0, "kgs": 1.0, "ton": 1 / 1000, "tons": 1 / 1000, "mt": 1 / 1000, "t": 1 / 1000}},
+    "sand": {"keywords": ["sand"], "units": {"cube": 1.0, "cubes": 1.0, "m3": 2.832, "cu.m": 2.832, "cum": 2.832}},
+    "aggregate": {"keywords": ["metal", "aggregate", "granite"],
+                  "units": {"cube": 1.0, "cubes": 1.0, "m3": 2.832, "cu.m": 2.832, "cum": 2.832}},
+}
+MIN_PRICE_RECORDS = 3
+PRICE_LOOKBACK_DAYS = 365
+PRICE_SANITY_BAND = (0.5, 2.0)  # recorded median must sit within 0.5x–2x of the default price
+OVERALL_INDEX_GROUPS = ("overall", "all", "composite", "total", "building")
+
+
+def classify_material(name: Optional[str]) -> Optional[str]:
+    text = str(name or "").strip().lower()
+    if not text:
+        return None
+    if "quarry dust" in text:
+        return None
+    for key, spec in MATERIAL_PRICE_KEYS.items():
+        if any(word in text for word in spec["keywords"]):
+            return key
+    return None
+
+
+def _read_rows(table: str, columns: str) -> List[Dict[str, Any]]:
+    sb = get_service_client() if settings.SUPABASE_SERVICE_ROLE_KEY else None
+    if sb:
+        try:
+            return sb.table(table).select(columns).limit(5000).execute().data or []
+        except Exception as exc:
+            logger.warning("Could not read %s from Supabase, using local cache: %s", table, exc)
+    try:
+        conn = _get_local_conn()
+        rows = [dict(r) for r in conn.execute(f"SELECT {columns} FROM {table}").fetchall()]
+        conn.close()
+        return rows
+    except Exception:
+        return []
+
+
+def get_recent_material_price(key: str, default_price: float, today: Optional[datetime.date] = None) -> Optional[Dict[str, Any]]:
+    """Median of recent supplier-confirmed prices for one material, converted to the default unit.
+
+    Returns None (use the default) when there are fewer than MIN_PRICE_RECORDS usable prices or the
+    median is implausible compared with the default price.
+    """
+    spec = MATERIAL_PRICE_KEYS.get(key)
+    if not spec or default_price <= 0:
+        return None
+    today = today or datetime.date.today()
+    cutoff = today - datetime.timedelta(days=PRICE_LOOKBACK_DAYS)
+    prices: List[float] = []
+    for row in _read_rows("material_prices", "material,unit,unit_price,order_date"):
+        if classify_material(row.get("material")) != key:
+            continue
+        factor = spec["units"].get(str(row.get("unit") or "").strip().lower())
+        if factor is None:
+            continue
+        try:
+            when = datetime.date.fromisoformat(str(row.get("order_date") or "")[:10])
+            price = float(row.get("unit_price") or 0) * factor
+        except (TypeError, ValueError):
+            continue
+        if when < cutoff or when > today or price <= 0:
+            continue
+        prices.append(price)
+    if len(prices) < MIN_PRICE_RECORDS:
+        return None
+    prices.sort()
+    mid = len(prices) // 2
+    median = prices[mid] if len(prices) % 2 else (prices[mid - 1] + prices[mid]) / 2
+    low, high = PRICE_SANITY_BAND
+    if not (low * default_price <= median <= high * default_price):
+        logger.warning("Recorded %s median %.2f is outside the sanity band; using default", key, median)
+        return None
+    return {"price": round(median, 2), "records": len(prices)}
+
+
+def get_escalation_factor(target_year: int, base_year: int = 2025) -> Tuple[float, str]:
+    """Price escalation from base_year to target_year.
+
+    Uses imported CIDA indices only when one overall index group has months for both years,
+    so both values share the same base. Otherwise falls back to the built-in annual index.
+    """
+    by_group: Dict[str, Dict[str, List[float]]] = {}
+    for row in _read_rows("price_indices", "material_group,month,index_value"):
+        group = str(row.get("material_group") or "").strip().lower()
+        month = str(row.get("month") or "")
+        try:
+            value = float(row.get("index_value") or 0)
+        except (TypeError, ValueError):
+            continue
+        if value <= 0 or len(month) < 4:
+            continue
+        by_group.setdefault(group, {}).setdefault(month[:4], []).append(value)
+    candidates = [g for g in by_group if any(word in g for word in OVERALL_INDEX_GROUPS)]
+    if not candidates and len(by_group) == 1:
+        candidates = list(by_group)
+    for group in candidates:
+        years = by_group[group]
+        target, base = years.get(str(target_year)), years.get(str(base_year))
+        if target and base:
+            factor = (sum(target) / len(target)) / (sum(base) / len(base))
+            if 0.5 <= factor <= 3.0:
+                return factor, f"imported CIDA index ({group})"
+    return get_construction_price_index(target_year) / get_construction_price_index(base_year), "built-in price index"
 
 
 def get_construction_price_index(year: int, month: Optional[str] = None) -> float:

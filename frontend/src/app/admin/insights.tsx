@@ -36,6 +36,23 @@ export default function MLInsightsDashboard() {
   const [evidenceNote, setEvidenceNote] = useState('');
   const [selectedFile, setSelectedFile] = useState<{ name: string; size?: number; uri?: string; file?: any } | null>(null);
   const [importing, setImporting] = useState(false);
+  // CIDA price index import (used for bottom-up price escalation)
+  const [showIndexModal, setShowIndexModal] = useState(false);
+  const [indexCsv, setIndexCsv] = useState('material_group,month,index_value,source\nOverall,2025-12,0,CIDA Bulletin (edition)\nOverall,2026-11,0,CIDA Bulletin (edition)');
+  const [importingIndex, setImportingIndex] = useState(false);
+  const importPriceIndices = async () => {
+    setImportingIndex(true);
+    try {
+      const res = await api.post('/ai/import-price-indices', { csv_content: indexCsv.trim() });
+      const errs = Array.isArray(res?.errors) && res.errors.length ? ` ${res.errors.length} row(s) skipped: ${res.errors.slice(0, 3).join('; ')}` : '';
+      notify('Price indices imported', `${res?.inserted ?? 0} row(s) saved. The cost estimator uses them for price escalation when the base and target years are both present.${errs}`);
+      if ((res?.inserted ?? 0) > 0) setShowIndexModal(false);
+    } catch (err: any) {
+      notify('Import failed', err?.message || 'Could not import the price indices.');
+    } finally {
+      setImportingIndex(false);
+    }
+  };
 
   const DEFAULT_TEMPLATE = `project_name,district,town,project_type,floor_area_sqft,floors,quality_tier,structure_type,site_condition,cost_year,estimate_total_lkr,actual_total_lkr,completion_year,evidence_note
 Colombo Residencies Tower B,Colombo,Kollupitiya,Residential,2400,2,Standard,RCC frame,Level,2024,34800000,35640000,2024,Audited Final Account 2024
@@ -553,6 +570,13 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
                 <Ionicons name="add-circle-outline" size={16} color="#F97316" />
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-orange font-bold text-xs ml-1.5">Import Past Projects</Text>
               </Pressable>
+              <Pressable
+                className="ml-2 bg-gray-50 dark:bg-gray-800 px-3 py-1.5 rounded-lg flex-row items-center border border-gray-200 dark:border-gray-700"
+                onPress={() => setShowIndexModal(true)}
+              >
+                <Ionicons name="trending-up-outline" size={16} color="#6B7280" />
+                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-200 font-bold text-xs ml-1.5">CIDA Price Indices</Text>
+              </Pressable>
             </View>
 
             <View className="mt-4"><TableSortControl sort={tableSort}/></View>
@@ -766,6 +790,37 @@ Negombo Logistics Hub,Gampaha,Negombo,Industrial,6000,1,Standard,Pre-engineered,
         </View>
 
       </ScrollView>
+
+      {/* CIDA price index import */}
+      <Modal visible={showIndexModal} transparent animationType="fade" onRequestClose={() => setShowIndexModal(false)} statusBarTranslucent>
+        <View className="flex-1 bg-black/60 justify-center items-center p-3 sm:p-4">
+          <View className="bg-white dark:bg-[#1E293B] w-full max-w-xl rounded-2xl p-5 md:p-6 shadow-2xl border border-gray-200 dark:border-gray-700">
+            <View className="flex-row justify-between items-center mb-3">
+              <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-base sm:text-lg font-bold text-brand-text dark:text-white">Import CIDA Price Indices</Text>
+              <Pressable onPress={() => setShowIndexModal(false)} className="p-2 -mr-2" accessibilityLabel="Close">
+                <Ionicons name="close" size={22} color="#9CA3AF" />
+              </Pressable>
+            </View>
+            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+              Copy the overall construction index from the CIDA bulletin: one row per month (YYYY-MM). The estimator uses imported values for price escalation only when the same group has months for both the base year (2025) and the target year; otherwise it keeps the built-in index. The trained model is not changed.
+            </Text>
+            <TextInput
+              multiline
+              value={indexCsv}
+              onChangeText={setIndexCsv}
+              style={{ minHeight: 140, textAlignVertical: 'top', fontFamily: Platform.OS === 'web' ? 'monospace' : undefined }}
+              className="border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-xs text-gray-800 dark:text-gray-100 bg-gray-50 dark:bg-gray-900"
+            />
+            <Pressable
+              disabled={importingIndex}
+              onPress={importPriceIndices}
+              className={`mt-4 rounded-xl py-3 items-center ${importingIndex ? 'bg-gray-400' : 'bg-brand-orange'}`}
+            >
+              <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-white font-bold text-sm">{importingIndex ? 'Importing...' : 'Import indices'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       {/* CSV Import Modal */}
       <Modal

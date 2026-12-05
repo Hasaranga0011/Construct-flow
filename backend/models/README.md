@@ -1,3 +1,20 @@
+## Current model status (thesis, November 2026)
+
+Read this first. The policy further down describes how training is meant to work once
+verified project records exist. The artifacts shipped now were trained before that data existed:
+
+- **Cost model** (`cost_predictor.pkl`, trained 2026-11-15): Random Forest on ln(cost per sq ft),
+  trained on **3 illustrative sample records** (the example rows of the historical-project import
+  template, stored in `real_construction_data.db`) **plus 300 synthetic rows** generated from the
+  district, project-type and quality rate tables with ±8% noise and price-index escalation.
+  Leave-one-out MAPE 28.47% vs 45.65% for the rate-lookup baseline (n = 3).
+  It is **exploratory**: accuracy on real projects is not established.
+- **Delay classifier** (`delay_classifier.pkl`): trained on the legacy 50,000-row public/synthetic
+  dataset in `data/legacy_synthetic/`. Accuracy 0.5122, below the 0.5975 majority baseline,
+  so the app does **not** use it; delay risk in the app is rule-based.
+- Do not press **Retrain** (Insights page) or import historical CSVs unless real verified records
+  are available: that replaces these artifacts and the thesis figures will no longer match.
+
 Models must be trained only on independently verified real project records.
 Legacy CSVs and existing artifacts without verified provenance are not accepted as production models.
 

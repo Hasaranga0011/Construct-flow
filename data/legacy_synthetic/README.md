@@ -10,7 +10,11 @@
 3. **Missing Core Dimensions**: These files lacked genuine Sri Lankan geographic districts, project structural specifications, actual contractor Bills of Quantities (BOQ), and real inflation/price indices.
 4. **Target Label Artifacts**: Constant label columns such as "Excellent" and "Exceptional" provided no meaningful variance for predictive decision-making.
 
-## Active Real-Data Policy:
-- The ConstructFlow AI Cost Estimator is evaluated **strictly against real completed and historical projects** using **MAPE (Mean Absolute Percentage Error)** and **MAE**.
-- Delay risk forecasting is **100% rule-based** computed from live milestones, purchase order fulfillment velocity, and on-site attendance coverage.
-- Real historical project data is harvested directly from completed projects (`project_expenses`, received `purchase_orders`, `salary_slips`) or imported by administrators from verified contractor/QS BOQs with strict district and cost validation.
+## How these files relate to the thesis
+- The **delay classifier** reported in the thesis (accuracy 0.5122, below the 0.5975 majority baseline)
+  was trained on `construction_project_dataset.csv`. Because it did not beat the baseline, the app
+  uses a **rule-based** delay risk score instead (milestones, purchase-order delays, cost forecast).
+- The **cost estimator** does not use these files. It was trained on 3 illustrative sample records
+  plus 300 synthetic rows generated from rate tables (see `backend/models/README.md`).
+- Intended future policy: train and evaluate only on verified completed Sri Lankan projects,
+  using MAPE and MAE on held-out records.
