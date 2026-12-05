@@ -116,7 +116,15 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
   };
 
   const updateMilestoneDuration = (index: number, daysStr: string) => {
-    const days = Math.min(MAX_DURATION_DAYS, Math.max(1, parseInt(daysStr.replace(/[^0-9]/g, '').slice(0, 4), 10) || 1));
+    const digits = daysStr.replace(/[^0-9]/g, '').slice(0, 4);
+    if (!digits) {
+      // Let the field be empty while typing; dates are recalculated once a number is entered (or 1 on blur).
+      const draft = [...milestones];
+      draft[index] = { ...draft[index], duration_days: 0 };
+      setMilestones(draft);
+      return;
+    }
+    const days = Math.min(MAX_DURATION_DAYS, Math.max(1, parseInt(digits, 10) || 1));
     const copy = [...milestones];
     copy[index] = { ...copy[index], duration_days: days };
     const baseStart = isValidYMD(startDate) ? startDate : getTodayYMD();
@@ -1089,6 +1097,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                           value={String(ms.duration_days || '')}
                           maxLength={4}
                           onChangeText={(val) => updateMilestoneDuration(index, val)}
+                          onBlur={() => { if (!milestones[index]?.duration_days) updateMilestoneDuration(index, '1'); }}
                         />
                       </View>
                       <View className="flex-1">
