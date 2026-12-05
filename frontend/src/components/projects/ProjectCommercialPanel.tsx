@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import { formatMoney } from '@/utils/format';
 import { validReportDate } from '@/utils/siteWorkflow';
+import { notify } from '@/utils/notify';
 
 type Payment = { id: string; description: string; amount: number; due_date: string; status: string; paid_at?: string; evidence?: string; stage_title?: string; stage_progress?: number | null };
 type Stage = { id: string; title: string; status?: string; completion_percentage?: number | null };
@@ -40,12 +41,19 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
     setBoqItemId(''); setStageId('');
     setMode(kind); setTitle(''); setDescription(''); setAmount(''); setDate(''); setError(''); setMessage('');
   };
+  // Errors also pop up, so they are seen even when the form is scrolled down.
+  const fail = (msg: string) => { setError(msg); notify(mode === 'verify' ? 'Could not verify payment' : 'Check the form', msg); };
   const save = async () => {
     if (busy) return;
     if (mode === 'verify') {
-      if (!selected || evidence.trim().length < 10) { setError('Enter a bank transaction reference and the checks you completed (at least 10 characters).'); return; }
-    } else if (!description.trim() || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || (mode === 'payment' && !validReportDate(date)) || (mode === 'variation' && title.trim().length < 3)) {
-      setError('Complete the description and a positive amount, plus the due date or variation title.'); return;
+      if (!selected || evidence.trim().length < 10) { fail('Enter a bank transaction reference and the checks you completed (at least 10 characters).'); return; }
+    } else {
+      const missing: string[] = [];
+      if (mode === 'variation' && title.trim().length < 3) missing.push('variation title');
+      if (!description.trim()) missing.push(mode === 'payment' ? 'payment description' : 'scope and reason');
+      if (!amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0) missing.push('an amount above zero');
+      if (mode === 'payment' && !validReportDate(date)) missing.push('payment due date');
+      if (missing.length) { fail(`Please enter: ${missing.join(', ')}.`); return; }
     }
     setBusy(true); setError('');
     try {
@@ -53,7 +61,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
       else await api.post(`/workflow/projects/${projectId}/commercial`, { boq_item_id: mode === 'variation' ? boqItemId || undefined : undefined, milestone_id: mode === 'payment' ? stageId || undefined : undefined, kind: mode, description: description.trim(), title: mode === 'variation' ? title.trim() : undefined, amount: Number(amount), due_date: mode === 'payment' ? date : undefined });
       setMessage(mode === 'verify' ? 'Payment verified and recorded as paid.' : mode === 'payment' ? 'Payment added to this project’s schedule.' : 'Variation submitted for the project client’s approval.');
       setMode(null); resource.retry();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save. Please retry.'); }
+    } catch (e) { fail(e instanceof Error ? e.message : 'Unable to save. Please retry.'); }
     finally { setBusy(false); }
   };
   const review = async (row: Variation, approve: boolean) => {
@@ -122,7 +130,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
         <Text className="text-xs text-slate-500">Link the payment to the stage that must be finished before the client pays. Leave empty for an advance or retention payment.</Text>
         {contract > 0 && <View className="flex-row flex-wrap items-center gap-2 mt-1">
           <Text className="text-xs text-slate-600">Share of contract ({formatMoney(contract)}):</Text>
-          {[10, 20, 30].map(pct => <Button key={pct} label={`${pct}%`} size="compact" variant="ghost" onPress={() => setAmount(String(Math.round(contract * pct) / 100))} />)}
+          {[10, 20, 30].map(pct => <Button key={pct} label={`${pct}%`} size="compact" variant="ghost" onPress={() => { setAmount(String(Math.round(contract * pct) / 100)); if (!description.trim() && !stageId) setDescription(`Advance payment (${pct}%)`); }} />)}
         </View>}
         {remaining !== null && <Text className={`text-xs ${remaining <= 0 ? 'text-red-700' : 'text-slate-500'}`}>Not yet scheduled: {formatMoney(remaining)}</Text>}
       </View>}
