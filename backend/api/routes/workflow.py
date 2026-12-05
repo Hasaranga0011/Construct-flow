@@ -1,3 +1,4 @@
+import logging
 """Reviewed workflow transitions. All mutations execute in database transactions."""
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -106,6 +107,9 @@ def transition(client, name, arguments):
         code = str(getattr(exc, "code", ""))
         status = {"42501": 403, "P0002": 404, "P0001": 409, "23505": 409, "23514": 422}.get(code, 503)
         detail = str(getattr(exc, "message", None) or exc) if code in {"P0001", "23514"} else "Workflow transition failed; verify permissions and database migrations"
+        if status == 503:
+            # Keep the database reason in the server log so failures can be diagnosed.
+            logging.getLogger(__name__).error("Workflow RPC %s failed (code=%s): %s", name, code, getattr(exc, "message", None) or exc)
         raise HTTPException(status_code=status, detail=detail) from exc
 
 

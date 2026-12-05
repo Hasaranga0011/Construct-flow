@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { DateField } from '@/components/common/DateField';
 import { validReportDate } from '@/utils/siteWorkflow';
 import { colomboToday } from '@/utils/procurement';
+import { notify } from '@/utils/notify';
 
 type RequestRow = { id: string; project_id: string; item_name: string; quantity: number; unit: string; status: string; boq_rate?: number | null };
 type Supplier = { id: string; full_name: string; project_id: string };
@@ -45,7 +46,11 @@ export function MaterialRequestReview({projectId = '',onChanged}: {projectId?: s
       await api.post(`/workflow/material-requests/${selected.id}/review`,{approve,supplier_id:approve?supplier:null,unit_price:approve?Number(price):0,expected_date:approve?date:null});
       setSelected(null);setMessage(approve?'Request approved and purchase order created.':'Request rejected.');
       await load();onChanged?.();
-    }catch(e){setError(e instanceof Error?e.message:'Unable to review this request.');}
+    }catch(e){
+      // The notice sits at the top of the dialog and can be out of view, so also show a popup.
+      const reason=e instanceof Error?e.message:'Unable to review this request.';
+      setError(reason);notify(approve?'Could not approve request':'Could not reject request',reason);
+    }
     finally{setBusy(false);}
   };
   return <Card>
