@@ -230,3 +230,44 @@ export function receivableSummary(rows: ClientPaymentRow[], projectIds: Set<stri
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Supplier scorecard, from purchase orders. Order flow: Pending Delivery → (Suggested) → Confirmed
+// → Delivered (supplier says it is on site) → Received (site manager checked it in).
+
+export type SupplierOrderRow = {
+  supplier_id: string | null; status: string | null; total_price: number | null;
+  quantity_ordered?: number | null; quantity_received?: number | null;
+  expected_date?: string | null; delivered_at?: string | null; received_at?: string | null;
+};
+export type SupplierScore = {
+  totalOrders: number; openOrders: number; openValue: number; awaitingCheck: number;
+  receivedValue: number; deliveredLast7: number; onTime: number; rated: number;
+};
+export const OPEN_ORDER_STATUSES = ['Pending Delivery', 'Suggested', 'Confirmed', 'Delivered'];
+
+/** Value of goods actually received, the same rule as project spent cost (part-received orders pro rata). */
+export function receivedValue(o: SupplierOrderRow): number {
+  const total = Number(o.total_price) || 0;
+  if (o.status === 'Received') return total;
+  if (o.status !== 'Delivered') return 0;
+  const ordered = Number(o.quantity_ordered) || 0;
+  return ordered > 0 ? total * Math.min(1, (Number(o.quantity_received) || 0) / ordered) : 0;
+}
+
+export function supplierScore(orders: SupplierOrderRow[], today: string): SupplierScore {
+  const weekAgo = new Date(toDay(today) - 7 * dayMs).toISOString().slice(0, 10);
+  const s: SupplierScore = { totalOrders: 0, openOrders: 0, openValue: 0, awaitingCheck: 0, receivedValue: 0, deliveredLast7: 0, onTime: 0, rated: 0 };
+  for (const o of orders) {
+    if (['Rejected', 'Cancelled'].includes(String(o.status))) continue;
+    s.totalOrders += 1;
+    s.receivedValue += receivedValue(o);
+    if (OPEN_ORDER_STATUSES.includes(String(o.status))) { s.openOrders += 1; s.openValue += (Number(o.total_price) || 0) - receivedValue(o); }
+    if (o.status === 'Delivered') s.awaitingCheck += 1;
+    const arrived = String(o.delivered_at || o.received_at || '').slice(0, 10);
+    if (arrived && arrived > weekAgo && arrived <= today) s.deliveredLast7 += 1;
+    // On time: goods arrived on or before the expected date.
+    if (arrived && o.expected_date) { s.rated += 1; if (arrived <= String(o.expected_date).slice(0, 10)) s.onTime += 1; }
+  }
+  return s;
+}

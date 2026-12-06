@@ -17,20 +17,22 @@ import { RoleAvatar } from '@/components/common/RoleAvatar';
 import { StatCard } from '@/components/common/StatCard';
 import { AnimatedCard } from '@/components/common/AnimatedCard';
 import { useAuth } from '@/context/AuthContext';
+import { supplierScore } from '@/services/dashboardData';
+import { todayKey } from '@/services/workerData';
 
 export default function AdminSuppliersIndex() {
   const router = useRouter();
   const { role } = useAuth();
   const basePath = role === 'pm' ? '/pm/suppliers' : '/admin/suppliers';
   const { isMobile } = useResponsive();
-  const tableSort = useTableSort({"Supplier Name":r=>r.full_name||r.company_name,"Contact":r=>r.email||r.contact_number,"Active Orders":r=>r.activeOrders,"Total Orders":r=>r.totalOrders,"Total Spent":r=>r.totalSpent});
+  const tableSort = useTableSort({"Supplier Name":r=>r.full_name||r.company_name,"Contact":r=>r.email||r.contact_number,"Active Orders":r=>r.activeOrders,"Total Orders":r=>r.totalOrders,"On Time":r=>r.onTimePct ?? -1,"Total Spent":r=>r.totalSpent});
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const debouncedSearch = useDebounce(search, 300);
 
-  const [stats, setStats] = useState({ total: 0, activeOrders: 0, recentDeliveries: 0, totalSpent: 0 });
+  const [stats, setStats] = useState({ total: 0, awaitingApproval: 0, activeOrders: 0, openValue: 0, recentDeliveries: 0, awaitingCheck: 0, totalSpent: 0, onTimePct: null as number | null });
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
@@ -55,42 +57,49 @@ export default function AdminSuppliersIndex() {
     let isMounted = true;
     const fetchData = async () => {
       try {
-        // Fetch users with role 'supplier'
+        // Supplier accounts, and their purchase orders (test projects left out).
         const { data: sups, error: supErr } = await supabase
           .from('profiles')
-          .select('id, full_name, role, created_at, email, avatar_url, company_name, supplier_type, contact_number')
+          .select('id, full_name, role, created_at, email, avatar_url, company_name, supplier_type, contact_number, is_approved')
           .eq('role', 'supplier');
-
         if (supErr) throw supErr;
 
-        // Fetch order stats for these suppliers
-        const { data: orders, error: ordErr } = await supabase
-          .from('purchase_orders')
-          .select('id, supplier_id, status, total_price, created_at');
-
-        if (ordErr) throw ordErr;
-
-        const activeStatuses = ['Pending Delivery', 'Suggested', 'Confirmed'];
-        const recentDeliveries = orders?.filter(o => o.status === 'Delivered' && !!o.created_at && new Date(o.created_at).getTime() > Date.now() - (7 * 24 * 60 * 60 * 1000)).length || 0;
-        const totalSpent = orders?.filter(o => o.status === 'Delivered').reduce((sum, o) => sum + (o.total_price || 0), 0) || 0;
+        const db: any = supabase;
+        const [ordersReq, projectsReq] = await Promise.all([
+          db.from('purchase_orders').select('id, supplier_id, project_id, status, total_price, quantity_ordered, quantity_received, expected_date, delivered_at, received_at, created_at'),
+          db.from('projects').select('id, is_test'),
+        ]);
+        if (ordersReq.error) throw ordersReq.error;
+        const testProjects = new Set(((projectsReq.data || []) as any[]).filter(p => p.is_test).map(p => p.id));
+        const orders = ((ordersReq.data || []) as any[]).filter(o => !testProjects.has(o.project_id));
+        const today = todayKey();
+        const all = supplierScore(orders, today);
+        const pct = (n: number, d: number) => (d > 0 ? Math.round(n / d * 100) : null);
 
         if (isMounted) {
           setStats({
             total: sups?.length || 0,
-            activeOrders: orders?.filter(o => !!o.status && activeStatuses.includes(o.status)).length || 0,
-            recentDeliveries,
-            totalSpent
+            awaitingApproval: (sups || []).filter(s => s.is_approved === false).length,
+            activeOrders: all.openOrders,
+            openValue: all.openValue,
+            recentDeliveries: all.deliveredLast7,
+            awaitingCheck: all.awaitingCheck,
+            totalSpent: all.receivedValue,
+            onTimePct: pct(all.onTime, all.rated),
           });
 
-          const enrichedSuppliers = sups?.map(s => {
-            const supplierOrders = orders?.filter(o => o.supplier_id === s.id) || [];
+          const enrichedSuppliers = (sups || []).map(s => {
+            const score = supplierScore(orders.filter(o => o.supplier_id === s.id), today);
             return {
               ...s,
-              totalOrders: supplierOrders.length,
-              activeOrders: supplierOrders.filter(o => !!o.status && activeStatuses.includes(o.status)).length,
-              totalSpent: supplierOrders.filter(o => o.status === 'Delivered').reduce((sum, o) => sum + (o.total_price || 0), 0)
+              totalOrders: score.totalOrders,
+              activeOrders: score.openOrders,
+              totalSpent: score.receivedValue,
+              onTime: score.onTime,
+              rated: score.rated,
+              onTimePct: pct(score.onTime, score.rated),
             };
-          }) || [];
+          });
 
           setSuppliers(enrichedSuppliers);
         }
@@ -115,7 +124,7 @@ export default function AdminSuppliersIndex() {
 
   return (
     <View className="flex-1 flex-col bg-gray-50">
-      <TopNav title="Suppliers Directory" />
+      <TopNav title="Suppliers" />
       <View className="px-4 pt-3"><TableSortControl sort={tableSort}/></View>
 
       <ScrollView keyboardShouldPersistTaps="handled" className="flex-1 px-4 py-4 md:px-6 md:py-6 lg:px-8" showsVerticalScrollIndicator={false}>
@@ -126,7 +135,7 @@ export default function AdminSuppliersIndex() {
             <StatCard 
               label="Registered Suppliers" 
               value={stats.total.toString()} 
-              indicatorText="Active vendor network" 
+              indicatorText={stats.awaitingApproval > 0 ? `${stats.awaitingApproval} awaiting approval` : 'All approved'} 
               indicatorType="neutral" 
               colorScheme="blue"
               icon={<Ionicons name="business" size={20} color="#2563EB" />}
@@ -135,9 +144,9 @@ export default function AdminSuppliersIndex() {
           </AnimatedCard>
           <AnimatedCard delay={200} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
             <StatCard 
-              label="Active Orders" 
+              label="Open Orders" 
               value={stats.activeOrders.toString()} 
-              indicatorText={stats.activeOrders > 0 ? "Pending fulfillment" : "All orders fulfilled"} 
+              indicatorText={stats.activeOrders > 0 ? `${formatMoney(stats.openValue)} still to be received` : "All orders received"} 
               indicatorType={stats.activeOrders > 0 ? "warning" : "success"}
               colorScheme="amber"
               icon={<Ionicons name="cart" size={20} color="#D97706" />}
@@ -146,10 +155,10 @@ export default function AdminSuppliersIndex() {
           </AnimatedCard>
           <AnimatedCard delay={300} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
             <StatCard 
-              label="Weekly Deliveries" 
+              label="Deliveries (7 days)" 
               value={stats.recentDeliveries.toString()} 
-              indicatorText="Past 7 days" 
-              indicatorType="success" 
+              indicatorText={stats.awaitingCheck > 0 ? `${stats.awaitingCheck} awaiting site check-in` : 'Nothing waiting for check-in'} 
+              indicatorType={stats.awaitingCheck > 0 ? 'warning' : 'success'} 
               colorScheme="emerald"
               icon={<Icon name="truck-check" size={20} color="#059669" />}
               fullWidth
@@ -157,9 +166,9 @@ export default function AdminSuppliersIndex() {
           </AnimatedCard>
           <AnimatedCard delay={400} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
             <StatCard 
-              label="Total Procurement" 
+              label="Goods Received" 
               value={formatMoney(stats.totalSpent)} 
-              indicatorText="Fulfilled supplies" 
+              indicatorText={stats.onTimePct === null ? 'Value of materials checked in' : `${stats.onTimePct}% of deliveries on time`} 
               indicatorType="neutral" 
               colorScheme="purple"
               icon={<Ionicons name="wallet-outline" size={20} color="#7C3AED" />}
@@ -254,11 +263,15 @@ export default function AdminSuppliersIndex() {
                         </Text>
                       </View>
                     </View>
-                    <View className="bg-pink-50 border border-pink-200 px-2.5 py-0.5 rounded-full">
-                      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-pink-700 font-bold text-[10px] uppercase">
-                        {sup.supplier_type || 'Supplier'}
-                      </Text>
-                    </View>
+                    {sup.is_approved === false ? (
+                      <View className="bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                        <Text maxFontSizeMultiplier={1.3} className="text-amber-700 font-bold text-[10px] uppercase">Awaiting approval</Text>
+                      </View>
+                    ) : sup.supplier_type ? (
+                      <View className="bg-pink-50 border border-pink-200 px-2.5 py-0.5 rounded-full">
+                        <Text maxFontSizeMultiplier={1.3} className="text-pink-700 font-bold text-[10px] uppercase">{sup.supplier_type}</Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   {/* Contact Info */}
@@ -279,35 +292,24 @@ export default function AdminSuppliersIndex() {
                     )}
                   </View>
 
-                  {/* 3 Colorful Metric Boxes */}
-                  <View className="flex-row gap-2 mb-4">
+                  {/* Supplier scorecard: open orders, delivery reliability, value received */}
+                  <View className="flex-row gap-2 mb-2">
                     <View className="flex-1 bg-amber-50 border border-amber-200/80 rounded-xl p-2.5 items-center">
-                      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-base font-extrabold text-amber-800">
-                        {sup.activeOrders}
-                      </Text>
-                      <SortableHeader sort={tableSort} column="Active Orders" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-amber-700 uppercase">
-                        Active Orders
-                      </SortableHeader>
+                      <Text maxFontSizeMultiplier={1.3} className="text-base font-extrabold text-amber-800">{sup.activeOrders}</Text>
+                      <Text maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-amber-700 uppercase text-center">Open orders</Text>
                     </View>
-
                     <View className="flex-1 bg-blue-50 border border-blue-200/80 rounded-xl p-2.5 items-center">
-                      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-base font-extrabold text-blue-800">
-                        {sup.totalOrders}
-                      </Text>
-                      <SortableHeader sort={tableSort} column="Total Orders" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-blue-700 uppercase">
-                        Total Orders
-                      </SortableHeader>
+                      <Text maxFontSizeMultiplier={1.3} className="text-base font-extrabold text-blue-800">{sup.onTimePct === null ? '—' : `${sup.onTimePct}%`}</Text>
+                      <Text maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-blue-700 uppercase text-center">On time</Text>
                     </View>
-
                     <View className="flex-1 bg-emerald-50 border border-emerald-200/80 rounded-xl p-2.5 items-center">
-                      <Text numberOfLines={1} style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs font-extrabold text-emerald-800">
-                        {formatMoney(sup.totalSpent || 0)}
-                      </Text>
-                      <SortableHeader sort={tableSort} column="Total Spent" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-emerald-700 uppercase">
-                        Total Spent
-                      </SortableHeader>
+                      <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} className="text-sm font-extrabold text-emerald-800" style={{ lineHeight: 24 }}>{formatMoney(sup.totalSpent || 0)}</Text>
+                      <Text maxFontSizeMultiplier={1.3} className="text-[10px] font-bold text-emerald-700 uppercase text-center">Received</Text>
                     </View>
                   </View>
+                  <Text maxFontSizeMultiplier={1.3} className="text-[11px] text-gray-500 mb-4">
+                    {sup.totalOrders} {sup.totalOrders === 1 ? 'order' : 'orders'} in total{sup.rated ? ` · ${sup.onTime} of ${sup.rated} deliveries on or before the expected date` : ' · no deliveries yet'}
+                  </Text>
 
                   {/* Action Button */}
                   <Pressable
@@ -330,9 +332,9 @@ export default function AdminSuppliersIndex() {
             <View className="flex-row py-3 border-b border-gray-200 pr-2">
               <SortableHeader sort={tableSort} column="Supplier Name" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[30%] text-xs font-semibold text-gray-500 uppercase">Supplier Name</SortableHeader>
               <SortableHeader sort={tableSort} column="Contact" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[20%] text-xs font-semibold text-gray-500 uppercase">Contact</SortableHeader>
-              <SortableHeader sort={tableSort} column="Active Orders" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[15%] text-xs font-semibold text-gray-500 uppercase text-center">Active Orders</SortableHeader>
-              <SortableHeader sort={tableSort} column="Total Orders" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[15%] text-xs font-semibold text-gray-500 uppercase text-center">Total Orders</SortableHeader>
-              <SortableHeader sort={tableSort} column="Total Spent" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[10%] text-xs font-semibold text-gray-500 uppercase text-right">Total Spent</SortableHeader>
+              <SortableHeader sort={tableSort} column="Active Orders" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[15%] text-xs font-semibold text-gray-500 uppercase text-center">Open Orders</SortableHeader>
+              <SortableHeader sort={tableSort} column="On Time" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[15%] text-xs font-semibold text-gray-500 uppercase text-center">On Time</SortableHeader>
+              <SortableHeader sort={tableSort} column="Total Spent" style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="w-[10%] text-xs font-semibold text-gray-500 uppercase text-right">Received</SortableHeader>
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="flex-1 text-xs font-semibold text-gray-500 uppercase text-right">Action</Text>
             </View>
 
@@ -350,9 +352,11 @@ export default function AdminSuppliersIndex() {
                   <View className="min-w-0 flex-1">
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-bold text-sm truncate">{sup.full_name || 'Unnamed'}</Text>
                     <View className="flex-row items-center gap-1.5 mt-0.5">
-                      <View className="bg-pink-50 border border-pink-200 px-1.5 py-0.2 rounded">
-                        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-pink-700 font-semibold text-[9px] uppercase">{sup.supplier_type || 'Supplier'}</Text>
-                      </View>
+                      {sup.is_approved === false ? <View className="bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                        <Text maxFontSizeMultiplier={1.3} className="text-amber-700 font-semibold text-[9px] uppercase">Awaiting approval</Text>
+                      </View> : sup.supplier_type ? <View className="bg-pink-50 border border-pink-200 px-1.5 py-0.2 rounded">
+                        <Text maxFontSizeMultiplier={1.3} className="text-pink-700 font-semibold text-[9px] uppercase">{sup.supplier_type}</Text>
+                      </View> : null}
                       <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-[10px]">Joined {format(new Date(sup.created_at), 'MMM yyyy')}</Text>
                     </View>
                   </View>
@@ -368,7 +372,7 @@ export default function AdminSuppliersIndex() {
                 <View className="w-[15%] flex-row justify-center">
                   <View className={`px-2.5 py-1 rounded-full border ${sup.activeOrders > 0 ? 'bg-amber-50 border-amber-200' : 'bg-gray-100 border-gray-200'}`}>
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-xs font-bold ${sup.activeOrders > 0 ? 'text-amber-800' : 'text-gray-500'}`}>
-                      {sup.activeOrders} Active
+                      {sup.activeOrders} open
                     </Text>
                   </View>
                 </View>
@@ -376,7 +380,7 @@ export default function AdminSuppliersIndex() {
                 <View className="w-[15%] flex-row justify-center">
                   <View className="px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200">
                     <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs font-bold text-blue-700">
-                      {sup.totalOrders} Orders
+                      {sup.onTimePct === null ? 'No deliveries' : `${sup.onTimePct}% (${sup.onTime}/${sup.rated})`}
                     </Text>
                   </View>
                 </View>

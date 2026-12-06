@@ -48,4 +48,17 @@ test('Client payments due: overdue by date or status, later items kept apart', (
   assert.deepEqual({ ...r }, { dueNow: 220, dueNowCount: 3, overdue: 170, overdueCount: 2, later: 30, laterCount: 1 });
 });
 
+test('Supplier scorecard: received value pro rata, open orders, on-time deliveries', () => {
+  const o = (status, extra = {}) => ({ supplier_id: 's', status, total_price: 1000, quantity_ordered: 10, quantity_received: 0, expected_date: '2026-12-05', ...extra });
+  const r = d.supplierScore([
+    o('Received', { quantity_received: 10, received_at: '2026-12-04T10:00:00Z' }),
+    o('Delivered', { quantity_received: 4, delivered_at: '2026-12-06T08:00:00Z' }),
+    o('Confirmed'),
+    o('Pending Delivery'),
+    o('Rejected'),
+    o('Received', { quantity_received: 10, received_at: '2026-11-01T10:00:00Z', expected_date: '2026-10-25' }),
+  ], '2026-12-06');
+  assert.deepEqual({ ...r }, { totalOrders: 5, openOrders: 3, openValue: 2600, awaitingCheck: 1, receivedValue: 2400, deliveredLast7: 2, onTime: 1, rated: 3 });
+});
+
 console.log(`${count} dashboard rule tests passed.`);
