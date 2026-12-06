@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, Pressable, useWindowDimensions } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useTheme } from '@/context/ThemeContext';
@@ -50,7 +50,7 @@ function ProjectSiteCard({ p, onOpen }: { p: ProjectHealth; onOpen: () => void }
   const s = STATE_STYLE[p.state];
   const overBudgetPace = p.budgetUsed !== null && p.budgetUsed >= 10 && p.budgetUsed > p.progress + 15;
   return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${p.name}`} onPress={onOpen}
-    style={{ flexGrow: 1, flexBasis: 300, minWidth: 0 }}
+    style={{ flex: 1, minWidth: 0 }}
     className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 hover:border-orange-300 active:bg-orange-50">
     <View className="flex-row items-start justify-between gap-3">
       <View className="flex-1 min-w-0">
@@ -117,8 +117,46 @@ export function SiteStatusView({ projects, summary, onOpenProject }: { projects:
     </View>
     {projects.length === 0
       ? <Text className="text-sm text-slate-500">No active projects.</Text>
-      : <View className="flex-row flex-wrap gap-4">{projects.map(p => <ProjectSiteCard key={p.id} p={p} onOpen={() => onOpenProject(p.id)} />)}</View>}
+      : <ProjectCards projects={projects} onOpenProject={onOpenProject} />}
   </View>;
+}
+
+// Projects needing attention come first; with many projects only the first few cards are shown.
+const SEVERITY: Record<ScheduleState, number> = { Delayed: 0, Behind: 1, 'On track': 2, 'No plan': 3, 'Not started': 4 };
+const FIRST_CARDS = 6;
+function ProjectCards({ projects, onOpenProject }: { projects: ProjectHealth[]; onOpenProject: (id: string) => void }) {
+  const [showAll, setShowAll] = useState(false);
+  const { width } = useWindowDimensions();
+  const columns = width < 768 ? 1 : width < 1280 ? 2 : 3;
+  const ordered = useMemo(() => [...projects].sort((a, b) =>
+    SEVERITY[a.state] - SEVERITY[b.state]
+    || b.overdueMilestones - a.overdueMilestones
+    || (a.nextMilestone?.daysLeft ?? 9999) - (b.nextMilestone?.daysLeft ?? 9999)), [projects]);
+  const counts = (['Delayed', 'Behind', 'On track', 'Not started', 'No plan'] as ScheduleState[])
+    .map(state => [state, projects.filter(p => p.state === state).length] as const).filter(([, n]) => n > 0);
+  const visible = showAll ? ordered : ordered.slice(0, FIRST_CARDS);
+  return <>
+    {projects.length > 3 && <View className="flex-row flex-wrap items-center gap-2 mb-3">
+      {counts.map(([state, n]) => <View key={state} className={`flex-row items-center gap-1.5 px-2.5 py-1 rounded-full ${STATE_STYLE[state].bg}`}>
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: STATE_STYLE[state].dot }} />
+        <Text className={`text-xs font-bold ${STATE_STYLE[state].text}`}>{n} {STATE_STYLE[state].label.toLowerCase()}</Text>
+      </View>)}
+      <Text className="text-xs text-slate-500">· shown in order of attention needed</Text>
+    </View>}
+    {/* Even grid: cards in rows of equal columns, so a short last row does not stretch. */}
+    <View style={{ gap: 16 }}>{Array.from({ length: Math.ceil(visible.length / columns) }, (_, r) => {
+      const row = visible.slice(r * columns, r * columns + columns);
+      return <View key={r} style={{ flexDirection: 'row', gap: 16 }}>
+        {row.map(p => <ProjectSiteCard key={p.id} p={p} onOpen={() => onOpenProject(p.id)} />)}
+        {Array.from({ length: columns - row.length }, (_, i) => <View key={`pad${i}`} style={{ flex: 1 }} />)}
+      </View>;
+    })}</View>
+    {ordered.length > FIRST_CARDS && <Pressable accessibilityRole="button" onPress={() => setShowAll(v => !v)} style={{ minHeight: 44 }}
+      className="mt-4 self-center flex-row items-center gap-1.5 px-4 py-2 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+      <Text className="text-sm font-semibold text-slate-700 dark:text-slate-200">{showAll ? 'Show fewer projects' : `Show all ${ordered.length} projects`}</Text>
+      <Ionicons name={showAll ? 'chevron-up' : 'chevron-down'} size={16} color="#64748b" />
+    </Pressable>}
+  </>;
 }
 
 /** Daily site status for live projects: who is on site, which reports are in, and each project's schedule. */
