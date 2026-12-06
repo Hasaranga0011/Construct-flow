@@ -217,7 +217,7 @@ export default function DashboardScreen() {
           <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 24, marginBottom: 24 }}>
             {/* Main Content Area (Chart) */}
             <View style={{ width: isMobile ? '100%' : undefined, flex: isMobile ? undefined : 2, minWidth: 0 }}>
-              <DashboardDetailLink href="/pm/projects" label="project cost history"><CostTimelineChart pmId={currentUserId} /></DashboardDetailLink>
+              <DashboardDetailLink href="/pm/projects" label="project cost history" interactive><CostTimelineChart pmId={currentUserId} /></DashboardDetailLink>
             </View>
 
             {/* Side Panel (Delay Risk) */}

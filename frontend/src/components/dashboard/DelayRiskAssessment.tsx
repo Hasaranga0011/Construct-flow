@@ -13,8 +13,18 @@ export function DelayRiskAssessment({ risk, compact = false }: { risk: any; comp
       <Text style={{ color, fontSize: 12, fontWeight: '600', backgroundColor: `${color}12`, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 }}>{level}</Text>
     </View>
     {value !== null && <View style={{ height: 6, borderRadius: 4, backgroundColor: '#E2E8F0', overflow: 'hidden' }}><View style={{ width: `${Math.max(0, Math.min(100, value))}%`, height: 6, backgroundColor: color }} /></View>}
-    <Text className="text-xs text-slate-500 dark:text-slate-400 leading-5">{risk.recommendation || 'Insufficient data to assess delay risk'}</Text>
-    {!!risk.missing_components?.length && <Text className="text-xs text-amber-700 leading-5">Missing: {risk.missing_components.join(', ')}. {ml ? 'All model predictors must be recorded before inference.' : 'Available component weights are redistributed.'}</Text>}
+    {/* Compact view: one line with the biggest factor; the full explanation is in the breakdown. */}
+    {compact && !expanded ? (() => {
+      const parts = (risk.components || []).filter((c: any) => c.score != null);
+      const top = parts.sort((a: any, b: any) => (Number(b.contribution) || 0) - (Number(a.contribution) || 0))[0];
+      return <Text className="text-xs text-slate-500 dark:text-slate-400 leading-5">
+        {risk.is_already_delayed ? 'Already past the planned finish date. ' : ''}{top ? `Biggest factor: ${top.label} (${Number(top.score).toFixed(0)}/100)` : (risk.recommendation || 'Insufficient data to assess delay risk')}
+        {risk.missing_components?.length ? ` · not yet measured: ${risk.missing_components.join(', ')}` : ''}
+      </Text>;
+    })() : <>
+      <Text className="text-xs text-slate-500 dark:text-slate-400 leading-5">{risk.recommendation || 'Insufficient data to assess delay risk'}</Text>
+      {!!risk.missing_components?.length && <Text className="text-xs text-amber-700 leading-5">Missing: {risk.missing_components.join(', ')}. {ml ? 'All model predictors must be recorded before inference.' : 'Available component weights are redistributed.'}</Text>}
+    </>}
     {!!risk.components?.length && <>
       {compact && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={{ minHeight: 44, justifyContent: 'center' }}><Text className="text-xs font-semibold text-orange-700">{expanded ? 'Hide score breakdown' : 'Show score breakdown'}</Text></Pressable>}
       {expanded && <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 12 }}>

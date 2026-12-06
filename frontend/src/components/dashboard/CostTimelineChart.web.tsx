@@ -148,7 +148,7 @@ export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
       <View className="flex-row justify-between items-start mb-4">
         <View className="flex-1">
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-brand-text dark:text-slate-100 mb-1">Project Cost vs Timeline</Text>
-          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs">Values in Millions (LKR)</Text>
+          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-slate-500 dark:text-slate-400 text-xs">Monthly, in millions (LKR) · <Text style={{ color: '#f59e0b' }}>■</Text> planned budget · <Text style={{ color: '#1e293b' }}>■</Text> actual spend (orders received, wages paid, expenses)</Text>
         </View>
         <Pressable style={{ minHeight: 44, minWidth: 44 }}
           className={`flex-row items-center border ${showForecast ? 'border-brand-orange bg-orange-50' : 'border-gray-300 bg-white'} px-3 py-1.5 rounded-full ml-4`}
@@ -159,7 +159,7 @@ export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
         </Pressable>
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} className="mb-6">
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} className="mb-4" style={{ flexGrow: 0 }}>
         <View className="flex-row items-center gap-2 pr-4">
           <Pressable style={{ minHeight: 44, minWidth: 44 }}
             onPress={() => setSelectedProjectId('ALL')}
@@ -184,7 +184,7 @@ export const CostTimelineChart = ({ pmId }: { pmId?: string } = {}) => {
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400">Timeline calculation failed.</Text>
         </View>
       ) : (
-        <View className="flex-1 min-h-[250px]">
+        <View style={{ height: 300 }}>
           {/* @ts-ignore */}
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>

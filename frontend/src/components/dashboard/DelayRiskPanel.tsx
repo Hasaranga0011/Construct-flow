@@ -24,7 +24,7 @@ export const DelayRiskPanel = ({ pmId }: { pmId?: string }) => {
   }, [user?.id, session?.access_token, pmId, request, retry]);
   return <View className="bg-white dark:bg-slate-900 rounded-2xl p-5 md:p-6 shadow-sm border border-slate-200 dark:border-slate-700 min-h-[300px] w-full">
     <Text className="text-lg font-bold text-brand-text dark:text-slate-100">Project Delay Risk</Text>
-    <Text className="text-xs text-slate-500 leading-5 mt-1 mb-5">Verified trained model predictions · no formula fallback</Text>
+    <Text className="text-xs text-slate-500 leading-5 mt-1 mb-5">Rule-based delay risk index (0–100, survey weights) · highest first</Text>
     {loading ? <ActivityIndicator color="#F97316" /> : error ? <View style={{ gap: 12 }}><Text className="text-sm text-red-600">{error}</Text><Button label="Retry risk assessment" variant="secondary" onPress={() => setRetry(value => value + 1)} /></View> : !risks.length ? <Text className="text-sm text-slate-500">No active projects to assess.</Text> : risks.map(risk => <View key={risk.project_id} style={{ marginBottom: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: '#E2E8F0', gap: 10 }}>
       <Text className="text-sm font-semibold text-brand-text dark:text-slate-100">{risk.project_name}</Text>
       <DelayRiskAssessment risk={risk} compact />
