@@ -1,5 +1,5 @@
 import { useTableSort } from '@/hooks/useTableSort';
-import { SortableHeader, TableSortControl } from '@/components/common/SortableHeader';
+import { SortableHeader } from '@/components/common/SortableHeader';
 import { DashboardDetailLink } from '@/components/dashboard/DashboardDetailLink';
 import { DashboardContent, DashboardHero, DashboardActions, DashboardSectionHeading } from '@/components/dashboard/DashboardLayout';
 import { StatusBadge } from '@/components/common/StatusBadge';
@@ -12,7 +12,6 @@ import { useRouter } from 'expo-router';
 import { TopNav } from '@/components/common/TopNav';
 import { StatCard } from '@/components/common/StatCard';
 import { AnimatedCard } from '@/components/common/AnimatedCard';
-import { RecentAlertsPanel } from '@/components/dashboard/RecentAlertsPanel';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -239,7 +238,6 @@ export default function WorkerDashboardScreen() {
         actionLabel="Show my QR"
         onActionPress={() => setQrVisible(true)}
       />
-      <View className="px-4 pt-3"><TableSortControl sort={tableSort}/></View>
       {qrVisible && <QRModal profile={profile} onClose={() => setQrVisible(false)} />}
 
       <DashboardContent>
@@ -266,7 +264,7 @@ export default function WorkerDashboardScreen() {
                   <StatCard onPress={() => router.push('/worker/attendance')}  label="Overtime Hours" value={formatMinutes(totalOvertimeMinutes)} indicatorText="This month" indicatorType="warning" colorScheme="amber" fullWidth />
                 </AnimatedCard>
                 <AnimatedCard delay={300} style={isMobile ? { width: '48%', marginBottom: 16 } : { flex: 1 }}>
-                  <StatCard onPress={() => router.push('/worker/payroll')}  label={payroll?.summary_kind === 'recorded_slips' ? "Recorded pay" : "Estimated earnings"} value={payroll ? money(payroll.total_pay) : '-'} indicatorText={payroll?.summary_kind === 'recorded_slips' ? "From recorded payslips" : "Attendance estimate"} indicatorType="neutral" colorScheme="purple" fullWidth />
+                  <StatCard onPress={() => router.push('/worker/payroll')}  label={payroll?.summary_kind === 'recorded_slips' ? "Recorded pay" : "Estimated earnings"} value={payroll ? money(payroll.total_pay) : '—'} indicatorText={!payroll ? 'Not available right now' : payroll.summary_kind === 'recorded_slips' ? "From recorded payslips" : "Attendance estimate"} indicatorType="neutral" colorScheme="purple" fullWidth />
                 </AnimatedCard>
               </View>
 
@@ -277,7 +275,7 @@ export default function WorkerDashboardScreen() {
               ]} />
               <View className={`mb-6 gap-6 ${isMobile ? 'flex-col' : 'flex-row'}`}>
                 <View className={isMobile ? "w-full" : "flex-[2] min-w-0"}>
-                  <DashboardDetailLink href="/worker/attendance" label="hours and attendance" interactive><AnimatedCard delay={350} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 min-h-[400px] h-full">
+                  <DashboardDetailLink href="/worker/attendance" label="hours and attendance" interactive><AnimatedCard delay={350} className={`bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 ${isMobile ? '' : 'min-h-[400px] h-full'}`}>
                   <View className="flex-row flex-wrap justify-between items-start md:items-center gap-4 mb-6">
                     <View className="flex-1 min-w-[200px]">
                       <Text className="text-lg font-bold text-brand-text dark:text-slate-100 mb-1">My Hours This Month</Text>
@@ -291,7 +289,7 @@ export default function WorkerDashboardScreen() {
                   </View>
 
                   {attendance.length === 0 ? (
-                    <View className="flex-1 justify-center items-center">
+                    <View className={`justify-center items-center ${isMobile ? 'py-8' : 'flex-1'}`}>
                       <Ionicons name="bar-chart-outline" size={48} color="#cbd5e1" />
                       <Text className="text-slate-400 font-medium mt-3">No attendance recorded this month</Text>
                     </View>
@@ -308,7 +306,7 @@ export default function WorkerDashboardScreen() {
                 </View>
 
                 <View className={isMobile ? "w-full" : "flex-[1] min-w-0"}>
-                  <DashboardDetailLink href="/worker/payroll" label="monthly pay summary" interactive><AnimatedCard delay={400} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 min-h-[400px] h-full">
+                  <DashboardDetailLink href="/worker/payroll" label="monthly pay summary" interactive><AnimatedCard delay={400} className={`bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 ${isMobile ? '' : 'min-h-[400px] h-full'}`}>
                   <DashboardSectionHeading title="My month at a glance" description="Attendance, hours and your current pay period." icon="calendar-outline" />
 
                   <View className="flex-1">
@@ -325,7 +323,7 @@ export default function WorkerDashboardScreen() {
 
                     <Pressable accessibilityRole="link" accessibilityLabel="Open hours summary details" onPress={() => router.push('/worker/attendance')}  className="mb-6">
                       <View className="flex-row justify-between items-center mb-1">
-                        <SortableHeader sort={tableSort} column="Hours" className="text-slate-700 dark:text-slate-200 font-semibold text-sm">Hours</SortableHeader>
+                        <Text className="text-slate-700 dark:text-slate-200 font-semibold text-sm">Hours</Text>
                         <Text className="font-bold text-brand-text dark:text-slate-100">{Math.round((hoursWorked/(Math.max(1, currentDay)*8))*100)}%</Text>
                       </View>
                       <View className="h-2 bg-slate-100 rounded-full mb-1">
@@ -368,7 +366,7 @@ export default function WorkerDashboardScreen() {
 
               <View className={`pb-6 gap-6 ${isMobile ? 'flex-col' : 'flex-row'}`}>
                 <View className={isMobile ? "w-full" : "flex-[2] min-w-0"}>
-                  <AnimatedCard delay={450} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 min-h-[300px] h-full">
+                  <AnimatedCard delay={450} className={`bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6 ${isMobile ? '' : 'min-h-[300px] h-full'}`}>
                   <View className="flex-row justify-between items-center mb-6">
                     <Text className="text-lg font-bold text-brand-text dark:text-slate-100">Recent Check-Ins</Text>
                     <Pressable onPress={() => router.push('/worker/attendance')}>
@@ -376,7 +374,7 @@ export default function WorkerDashboardScreen() {
                     </Pressable>
                   </View>
                   {attendance.length === 0 ? (
-                    <View className="flex-1 justify-center items-center py-8">
+                    <View className={`justify-center items-center py-8 ${isMobile ? '' : 'flex-1'}`}>
                       <Text className="text-slate-400">No recent check-ins.</Text>
                     </View>
                   ) : width >= 768 ? (
@@ -434,20 +432,16 @@ export default function WorkerDashboardScreen() {
 
                 <View className={`flex-col ${isMobile ? 'w-full' : 'flex-[1] w-full'}`} style={{ gap: 24 }}>
 
-                  <DashboardDetailLink href="/worker/notifications" label="notifications" interactive><AnimatedCard delay={500} className="bg-white rounded-xl shadow-sm border border-slate-100 min-h-[300px] w-full">
-                    <RecentAlertsPanel basePath="/worker" />
-                  </AnimatedCard></DashboardDetailLink>
-
-                  {siteAssignment && (
+                  {siteAssignment?.project && (
                     <DashboardDetailLink href="/worker/site" label="assigned site" interactive><AnimatedCard delay={550} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-5 md:p-6">
                       <Text className="text-lg font-bold text-brand-text dark:text-slate-100 mb-4">My Site</Text>
-                      <Text className="font-bold text-slate-800 dark:text-slate-100 text-base">{siteAssignment.project.name}</Text>
-                      <Text className="text-slate-500 text-sm mt-1 mb-4">{siteAssignment.site.address || 'Address not recorded'}</Text>
+                      <Text className="font-bold text-slate-800 dark:text-slate-100 text-base">{siteAssignment.project.name || 'Assigned project'}</Text>
+                      <Text className="text-slate-500 text-sm mt-1 mb-4">{siteAssignment.site?.address || siteAssignment.project.location || 'Address not recorded'}</Text>
 
-                      {siteAssignment.site.address && (
+                      {!!(siteAssignment.site?.address || siteAssignment.project.location) && (
                         <Pressable
                           className="bg-slate-50 dark:bg-slate-800 border border-slate-200 rounded-lg py-2 items-center mb-4"
-                          onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(siteAssignment.site.address)}`)}
+                          onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(siteAssignment.site?.address || siteAssignment.project.location)}`)}
                         >
                           <Text className="font-bold text-slate-700 dark:text-slate-200 text-sm">Open in Maps</Text>
                         </Pressable>
