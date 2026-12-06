@@ -43,9 +43,14 @@ export default function StaffMessagesIndex({ basePath }: { basePath: string }) {
           if (smError) throw smError;
           fetchedProjects = (smSites || []).map(s => s.projects) as any;
         } else if (role === 'worker') {
-          const { data: wSites, error: wError } = await supabase.from('site_workers').select('project_id, projects(id, name, status, is_test)').eq('worker_id', user.id);
+          // site_workers.worker_id holds the worker record id (older rows hold the profile id).
+          const { data: records } = await supabase.from('workers').select('id').eq('user_id', user.id);
+          const workerIds = [user.id, ...(records || []).map(r => r.id).filter(Boolean)];
+          const { data: wSites, error: wError } = await supabase.from('site_workers').select('project_id, projects(id, name, status, is_test)').in('worker_id', workerIds);
           if (wError) throw wError;
-          fetchedProjects = (wSites || []).map(s => s.projects) as any;
+          const wMap = new Map();
+          (wSites || []).forEach(w => { if (w.projects) wMap.set(w.project_id, w.projects); });
+          fetchedProjects = Array.from(wMap.values());
         } else if (role === 'supplier') {
           const { data: sOrders, error: sError } = await supabase.from('purchase_orders').select('project_id, projects(id, name, status, is_test)').eq('supplier_id', user.id);
           if (sError) throw sError;
