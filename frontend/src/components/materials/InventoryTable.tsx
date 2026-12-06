@@ -2,6 +2,7 @@ import { useTableSort } from '@/hooks/useTableSort';
 import { SortableHeader, TableSortControl } from '@/components/common/SortableHeader';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import React, { useEffect, useState } from 'react';
+import { scopedProjectIds } from '@/services/dashboardData';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { supabase } from '../../lib/supabase';
@@ -120,38 +121,28 @@ export const InventoryTable = ({ refreshTrigger = 0, searchQuery = '', projectId
           return;
         }
 
-        let pmProjectIds: string[] = [];
-        if (isPM && user?.id) {
-          if (allowedProjectIds) pmProjectIds = allowedProjectIds;
-          else {
-            const { data: projData, error: projectError } = await supabase.from('projects').select('id').eq('pm_id', user.id);
-            if (projectError) throw projectError;
-            pmProjectIds = (projData || []).map(p => p.id).filter((id): id is string => Boolean(id));
+        // Only live projects (not archived, completed or test); a project manager sees only their own.
+        const scopeIds = projectId ? [] : await scopedProjectIds(allowedProjectIds, isPM ? user?.id : undefined);
+        if (!projectId && scopeIds.length === 0) {
+          if (isMounted) {
+            setMaterials([]);
+            setLoading(false);
           }
-          if (pmProjectIds.length === 0) {
-            if (isMounted) {
-              setMaterials([]);
-              setLoading(false);
-            }
-            return;
-          }
+          return;
         }
 
         let query = supabase
           .from('materials')
           .select(`
             id, name, unit, current_stock, minimum_threshold, last_updated, project_id,
-            projects(name, status)
+            projects!inner(name, status)
           `)
           .order('last_updated', { ascending: false });
 
         if (projectId) {
           query = query.eq('project_id', projectId);
-        } else if (isPM) {
-          query = query.in('project_id', pmProjectIds);
         } else {
-          // Scope to active / non-archived projects if no specific project is selected
-          query = query.neq('projects.status', 'archived');
+          query = query.in('project_id', scopeIds);
         }
 
 

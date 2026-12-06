@@ -197,3 +197,12 @@ export async function projectOptionsResult(options: { pmId?: string; includeComp
   try { return { data: await loadProjectOptions(options), error: null }; }
   catch (error) { return { data: null, error: error as Error }; }
 }
+
+/**
+ * Project ids a materials / orders panel may show: the ids the page passed in, otherwise the live
+ * projects (the project manager's own when isPM). Archived, completed and test projects never appear.
+ */
+export async function scopedProjectIds(allowed: string[] | undefined, pmId?: string): Promise<string[]> {
+  if (allowed) return allowed;
+  return (await loadLiveProjects(pmId)).map(p => p.id);
+}

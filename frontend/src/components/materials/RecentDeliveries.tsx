@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { scopedProjectIds } from '@/services/dashboardData';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { supabase } from '../../lib/supabase';
@@ -43,21 +44,14 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
           return;
         }
 
-        let pmProjectIds: string[] = [];
-        if (isPM && user?.id) {
-          if (allowedProjectIds) pmProjectIds = allowedProjectIds;
-          else {
-            const { data: projData, error: projectError } = await supabase.from('projects').select('id').eq('pm_id', user.id);
-            if (projectError) throw projectError;
-            pmProjectIds = (projData || []).map(p => p.id).filter((id): id is string => Boolean(id));
+        // Only live projects (not archived, completed or test); a project manager sees only their own.
+        const scopeIds = projectId ? [] : await scopedProjectIds(allowedProjectIds, isPM ? user?.id : undefined);
+        if (!projectId && scopeIds.length === 0) {
+          if (isMounted) {
+            setDeliveries([]);
+            setLoading(false);
           }
-          if (pmProjectIds.length === 0) {
-            if (isMounted) {
-              setDeliveries([]);
-              setLoading(false);
-            }
-            return;
-          }
+          return;
         }
 
         let query = supabase
@@ -71,8 +65,8 @@ export const RecentDeliveries = ({ refreshTrigger = 0, projectId = '', allowedPr
 
         if (projectId) {
           query = query.eq('project_id', projectId);
-        } else if (isPM) {
-          query = query.in('project_id', pmProjectIds);
+        } else {
+          query = query.in('project_id', scopeIds);
         }
 
         const { data, error } = await query

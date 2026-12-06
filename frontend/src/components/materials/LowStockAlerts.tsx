@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { scopedProjectIds } from '@/services/dashboardData';
 import { View, Text, ActivityIndicator } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../../lib/supabase';
@@ -35,34 +36,25 @@ export const LowStockAlerts = ({ refreshTrigger = 0, projectId = '', allowedProj
         return;
       }
 
-      let pmProjectIds: string[] = [];
-      if (isPM && user?.id) {
-        if (allowedProjectIds) pmProjectIds = allowedProjectIds;
-          else {
-            const { data: projData, error: projectError } = await supabase.from('projects').select('id').eq('pm_id', user.id);
-            if (projectError) throw projectError;
-            pmProjectIds = (projData || []).map(p => p.id).filter((id): id is string => Boolean(id));
-          }
-        if (pmProjectIds.length === 0) {
-          setAlerts([]);
-          setLoading(false);
-          return;
-        }
+      // Only live projects (not archived, completed or test); a project manager sees only their own.
+      const scopeIds = projectId ? [] : await scopedProjectIds(allowedProjectIds, isPM ? user?.id : undefined);
+      if (!projectId && scopeIds.length === 0) {
+        setAlerts([]);
+        setLoading(false);
+        return;
       }
 
       let query = supabase
         .from('materials')
         .select(`
           id, name, unit, current_stock, minimum_threshold, project_id,
-          projects(name, status)
+          projects!inner(name, status)
         `);
 
       if (projectId) {
         query = query.eq('project_id', projectId);
-      } else if (isPM) {
-        query = query.in('project_id', pmProjectIds);
       } else {
-        query = query.neq('projects.status', 'archived');
+        query = query.in('project_id', scopeIds);
       }
 
       const { data, error } = await query;

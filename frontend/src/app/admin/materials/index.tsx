@@ -17,6 +17,7 @@ import { useTableRealtime } from '@/hooks/useTableRealtime';
 import { SearchInput } from '@/components/common/SearchInput';
 import { Toolbar, ToolbarSearch, ToolbarFilter, Select } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
+import { loadLiveProjects } from '@/services/dashboardData';
 import { useResponsive } from '../../../hooks/useResponsive';
 
 export default function MaterialsScreen() {
@@ -41,7 +42,7 @@ export default function MaterialsScreen() {
   const { tick } = useTableRealtime(['materials']);
   const [searchMaterials, setSearchMaterials] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
-  const allowedProjectIds = useMemo(() => isPM ? projects.map(project => String(project.id)) : undefined, [isPM, projects]);
+  const allowedProjectIds = useMemo(() => projects.map(project => String(project.id)), [projects]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(initialProjectId);
   useState(false);
   const { isMobile } = useResponsive();
@@ -53,17 +54,13 @@ export default function MaterialsScreen() {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!sessionData?.session) return;
 
-        let projQuery = supabase.from('projects').select('id, name, status').neq('status', 'archived').order('name');
-        if (isPM && user?.id) {
-          projQuery = projQuery.eq('pm_id', user.id);
-        }
+        // Live projects only (not archived, completed or test); a project manager sees only their own.
+        const userProjects = (await loadLiveProjects(isPM ? user?.id : undefined))
+          .map(p => ({ id: p.id, name: p.name, status: p.status }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        const liveIds = userProjects.map(p => p.id);
 
-        const { data: userProjects, error: projErr } = await projQuery;
-        if (projErr) throw projErr;
-
-        const pmProjectIds = (userProjects || []).map(p => p.id);
-
-        if (isPM && pmProjectIds.length === 0) {
+        if (liveIds.length === 0) {
           if (isMounted) {
             setSearchMaterials([]);
             setStats({ totalMaterials: 0, pendingDeliveries: 0, lowStockAlerts: 0, totalValue: 0 });
@@ -79,9 +76,9 @@ export default function MaterialsScreen() {
         if (selectedProjectId) {
           matQuery = matQuery.eq('project_id', selectedProjectId);
           poQuery = poQuery.eq('project_id', selectedProjectId);
-        } else if (isPM) {
-          matQuery = matQuery.in('project_id', pmProjectIds);
-          poQuery = poQuery.in('project_id', pmProjectIds);
+        } else {
+          matQuery = matQuery.in('project_id', liveIds);
+          poQuery = poQuery.in('project_id', liveIds);
         }
 
         const [materialsReq, ordersReq] = await Promise.all([
