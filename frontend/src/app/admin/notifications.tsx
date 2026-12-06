@@ -89,7 +89,8 @@ export default function NotificationsScreen() {
             />
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: isMobile ? 'space-between' : 'flex-end', gap: 12 }}>
               <Pressable accessibilityRole="button" accessibilityLabel="Mark all notifications as read" disabled={loading||unreadCount===0} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }} className="mr-2" onPress={()=>void readAll()}>
-                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-orange text-sm font-semibold">Mark all as read</Text>
+                {/* Disabled when nothing is unread: show that clearly instead of a dead orange link. */}
+                <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-sm font-semibold ${unreadCount === 0 ? 'text-slate-400' : 'text-brand-orange'}`}>{unreadCount === 0 && !loading ? '✓ All caught up' : 'Mark all as read'}</Text>
               </Pressable>
               <Pressable style={{ minHeight: 44, minWidth: 44 }} accessibilityLabel="Toggle unread notifications" onPress={() => setUnreadOnly(value => !value)} className="border border-gray-200 bg-white rounded-lg px-4 py-2 flex-row items-center">
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text text-sm font-medium mr-2">{unreadOnly ? 'Unread' : 'All'}</Text>
