@@ -20,6 +20,7 @@ import { useRealtimeStats } from '../../hooks/useRealtimeStats';
 import { useResponsive } from '../../hooks/useResponsive';
 import { todayKey } from '@/services/workerData';
 import { loadLiveProjects } from '@/services/dashboardData';
+import SiteStatusBoard from '@/components/dashboard/SiteStatusBoard';
 
 export default function DashboardScreen() {
   const { isMobile } = useResponsive();
@@ -199,6 +200,11 @@ export default function DashboardScreen() {
               />
             </AnimatedCard>
           </View>
+
+          {currentUserId ? <>
+            <DashboardSectionHeading title="Site status today" description="Your projects' progress against plan, budget use, next milestone and today's site activity." icon="construct-outline" />
+            <SiteStatusBoard pmId={currentUserId} projectRoute="/pm/projects" />
+          </> : null}
 
           <DashboardActions actions={[
             { label: 'Manage Expenses', description: 'Review and add costs for your projects', icon: 'receipt-outline', onPress: () => router.push('/pm/expenses') },

@@ -22,6 +22,7 @@ import { useRealtimeStats } from '../../hooks/useRealtimeStats';
 import { LoadingState, ErrorState } from '@/components/ui';
 import { todayKey } from '@/services/workerData';
 import { loadLiveProjects } from '@/services/dashboardData';
+import SiteStatusBoard from '@/components/dashboard/SiteStatusBoard';
 
 export default function DashboardScreen() {
   const { isMobile } = useResponsive();
@@ -181,6 +182,9 @@ export default function DashboardScreen() {
               />
             </AnimatedCard>
           </View>
+
+          <DashboardSectionHeading title="Site status today" description="Each live project's progress against plan, budget use, next milestone and today's site activity." icon="construct-outline" />
+          <SiteStatusBoard refreshTrigger={refreshTrigger} />
 
           <DashboardActions actions={[
             { label: 'Project workspace', description: 'Progress, people and project details', icon: 'business-outline', onPress: () => router.push('/admin/projects') },

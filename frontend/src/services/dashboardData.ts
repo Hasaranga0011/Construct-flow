@@ -64,3 +64,116 @@ export async function loadSpendEvents(projectIds: string[]): Promise<SpendEvent[
   }
   return events.filter(e => e.date);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Site status board: one card per live project, like a construction site's daily status sheet.
+
+export type ScheduleState = 'On track' | 'Behind' | 'Delayed' | 'Not started' | 'No plan';
+export type ProjectHealth = {
+  id: string; name: string; location: string | null; status: string | null;
+  progress: number; planned: number | null; state: ScheduleState;
+  budget: number; spent: number; budgetUsed: number | null;
+  nextMilestone: { title: string; due_date: string; progress: number; daysLeft: number } | null;
+  overdueMilestones: number; workersToday: number; reportToday: boolean;
+  endDate: string | null; daysToFinish: number | null;
+};
+export type SiteToday = { date: string; workersOnSite: number; reportsToday: number; projects: number; deliveriesThisWeek: number; milestonesNext14: number };
+
+type MilestoneRow = { project_id: string; title: string | null; status: string | null; due_date: string | null; completion_percentage: number | null; allocated_budget: number | null };
+
+const dayMs = 86_400_000;
+const toDay = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
+const daysBetween = (from: string, to: string) => Math.round((toDay(to) - toDay(from)) / dayMs);
+
+/**
+ * Planned progress by today, the same way the delay-risk index plans it: each milestone runs from the
+ * previous milestone's due date (or the project start) to its own due date, weighted by its stage budget.
+ */
+export function plannedProgress(milestones: MilestoneRow[], start: string | null, end: string | null, today: string): number | null {
+  const dated = milestones.filter(m => m.due_date && !['cancelled', 'canceled', 'archived'].includes(String(m.status || '').toLowerCase()))
+    .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+  if (dated.length && dated.length === milestones.length) {
+    let weights = dated.map(m => Math.max(0, Number(m.allocated_budget) || 0));
+    if (!weights.some(Boolean)) weights = dated.map(() => 1);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let previous = start, earned = 0;
+    dated.forEach((m, i) => {
+      const due = String(m.due_date).slice(0, 10);
+      const windowStart = previous && previous < due ? previous : null;
+      const fraction = today >= due ? 1 : !windowStart || today <= windowStart ? 0 : daysBetween(windowStart, today) / daysBetween(windowStart, due);
+      earned += weights[i] * fraction;
+      previous = due;
+    });
+    return earned / total * 100;
+  }
+  if (start && end && end > start) return Math.max(0, Math.min(100, daysBetween(start, today) / daysBetween(start, end) * 100));
+  return null;
+}
+
+export function scheduleState(progress: number, planned: number | null, end: string | null, today: string, start: string | null): ScheduleState {
+  if (end && today > end && progress < 100) return 'Delayed';
+  if (start && today < start && progress <= 0) return 'Not started';
+  if (planned === null) return 'No plan';
+  return planned - progress > 10 ? 'Behind' : 'On track';
+}
+
+export async function loadSiteStatus(today: string, pmId?: string): Promise<{ projects: ProjectHealth[]; summary: SiteToday }> {
+  const live = await loadLiveProjects(pmId);
+  const ids = live.map(p => p.id);
+  const empty = { projects: [], summary: { date: today, workersOnSite: 0, reportsToday: 0, projects: 0, deliveriesThisWeek: 0, milestonesNext14: 0 } };
+  if (!ids.length) return empty;
+  const weekEnd = new Date(toDay(today) + 7 * dayMs).toISOString().slice(0, 10);
+  const [milestones, reports, sites, orders] = await Promise.all([
+    db.from('milestones').select('project_id, title, status, due_date, completion_percentage, allocated_budget').in('project_id', ids),
+    db.from('site_reports').select('project_id').in('project_id', ids).eq('date', today),
+    db.from('sites').select('id, project_id').in('project_id', ids),
+    db.from('purchase_orders').select('project_id, status, expected_date').in('project_id', ids)
+      .in('status', ['Pending Delivery', 'Confirmed']).gte('expected_date', today).lte('expected_date', weekEnd),
+  ]);
+  if (milestones.error) throw milestones.error;
+  // Site activity is shown when it can be read; a missing permission only hides those counts.
+  const siteProject = new Map<string, string>((sites.error ? [] : sites.data || []).map((s: any) => [s.id, s.project_id]));
+  const attendance = siteProject.size
+    ? await db.from('attendance').select('site_id, check_in_time, check_out_time').eq('date', today).in('site_id', [...siteProject.keys()])
+    : { data: [], error: null };
+
+  const workers = new Map<string, number>();
+  let onSiteNow = 0;
+  for (const a of attendance.error ? [] : attendance.data || []) {
+    if (!a.check_in_time) continue;
+    const project = siteProject.get(a.site_id);
+    if (project) workers.set(project, (workers.get(project) || 0) + 1);
+    if (!a.check_out_time) onSiteNow += 1;
+  }
+  const reported = new Set((reports.error ? [] : reports.data || []).map((r: any) => r.project_id));
+  const byProject = new Map<string, MilestoneRow[]>();
+  for (const m of (milestones.data || []) as MilestoneRow[]) byProject.set(m.project_id, [...(byProject.get(m.project_id) || []), m]);
+  const fortnight = new Date(toDay(today) + 14 * dayMs).toISOString().slice(0, 10);
+  let milestonesNext14 = 0;
+
+  const projects = live.map((p): ProjectHealth => {
+    const rows = byProject.get(p.id) || [];
+    const open = rows.filter(m => m.status !== 'Completed' && Number(m.completion_percentage || 0) < 100 && m.due_date)
+      .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+    milestonesNext14 += open.filter(m => String(m.due_date) >= today && String(m.due_date) <= fortnight).length;
+    const next = open[0];
+    const progress = Math.max(0, Math.min(100, Number(p.completion_percentage) || 0));
+    const start = p.start_date ? String(p.start_date).slice(0, 10) : null;
+    const end = p.end_date ? String(p.end_date).slice(0, 10) : null;
+    const planned = plannedProgress(rows, start, end, today);
+    const budget = Number(p.total_budget) || 0, spent = Number(p.spent_cost) || 0;
+    return {
+      id: p.id, name: p.name, location: p.location ?? null, status: p.status ?? null,
+      progress, planned, state: scheduleState(progress, planned, end, today, start),
+      budget, spent, budgetUsed: budget > 0 ? spent / budget * 100 : null,
+      nextMilestone: next ? { title: next.title || 'Milestone', due_date: String(next.due_date).slice(0, 10), progress: Number(next.completion_percentage) || 0, daysLeft: daysBetween(today, String(next.due_date).slice(0, 10)) } : null,
+      overdueMilestones: open.filter(m => String(m.due_date) < today).length,
+      workersToday: workers.get(p.id) || 0, reportToday: reported.has(p.id),
+      endDate: end, daysToFinish: end ? daysBetween(today, end) : null,
+    };
+  });
+  return {
+    projects,
+    summary: { date: today, workersOnSite: onSiteNow, reportsToday: reported.size, projects: projects.length, deliveriesThisWeek: orders.error ? 0 : (orders.data || []).length, milestonesNext14 },
+  };
+}
