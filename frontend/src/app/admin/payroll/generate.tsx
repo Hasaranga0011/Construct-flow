@@ -1,4 +1,5 @@
 import { DateField } from '@/components/common/DateField';
+import { projectOptionsResult } from '@/services/dashboardData';
 import { payrollToday, payrollMonthStart } from '@/utils/payrollDate';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { PayrollGenerationNotice, payrollFailure } from '@/components/labour/PayrollGenerationNotice';
@@ -30,7 +31,8 @@ export default function AdminPayrollGeneratePage() {
 
   useEffect(() => {
     const fetchSites = async () => {
-      const { data } = await supabase.from('projects').select('id, name');
+      // Payroll can still be run for a completed project; never for archived or test ones.
+      const { data } = await projectOptionsResult({ includeCompleted: true });
       if (data) setSites(data);
     };
     fetchSites();

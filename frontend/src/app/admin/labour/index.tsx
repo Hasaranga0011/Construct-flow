@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isLiveProject } from '@/services/dashboardData';
 import { View, ActivityIndicator, Pressable, Text } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { useRouter } from 'expo-router';
@@ -77,7 +78,7 @@ export default function LabourForceScreen() {
           setStats({
             totalWorkers: workersReq.count || 0,
             checkedInToday: Math.max(attCheckinsReq.count || 0, checkinsReq.count || 0),
-            activeSites: (sitesReq.data || []).filter(p => ['active', 'in progress'].includes(String(p.status).toLowerCase())).length,
+            activeSites: (sitesReq.data || []).filter(p => isLiveProject(p)).length,
             pendingPayroll: Math.round(overtimeHrs),
           });
         }

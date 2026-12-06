@@ -1,4 +1,5 @@
  import React, { useEffect, useState } from 'react';
+import { projectOptionsResult } from '@/services/dashboardData';
  import { ActivityIndicator, Alert, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
  import { useRouter } from 'expo-router';
@@ -23,7 +24,7 @@ import { ContentScrollView as ScrollView } from '@/components/common/ContentScro
 		 let isMounted = true;
 		 const loadProjects = async () => {
 			 try {
-				 const { data, error: projectError } = await supabase.from('projects').select('id, name').order('name');
+				 const { data, error: projectError } = await projectOptionsResult();
 				 if (projectError) throw projectError;
 				 if (isMounted) setProjects((data || []) as Project[]);
 			 } catch (loadError: any) {

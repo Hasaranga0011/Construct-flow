@@ -1,4 +1,5 @@
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
+import { projectOptionsResult } from '@/services/dashboardData';
 import { BoqItemSelect } from '@/components/projects/BoqItemSelect';
 import { notify } from '@/utils/notify';
 import { validatePurchaseOrder } from '@/utils/procurement';
@@ -69,8 +70,8 @@ export default function AdminMaterialsOrdersCreatePage() {
     const fetchData = async () => {
       try {
         setInitialLoading(true); setLoadError('');
-        let projectQuery = supabase.from('projects').select('id,name').order('name');
-        if (role === 'pm' && user?.id) projectQuery = projectQuery.eq('pm_id', user.id);
+        // Orders are raised only for live projects (not archived, cancelled, completed or test)
+        const projectQuery = projectOptionsResult({ pmId: role === 'pm' && user?.id ? user.id : undefined });
         const [supplierResult, projectResult, catalogResult, assignmentResult] = await Promise.all([
           supabase.from('profiles').select('id,full_name,email').eq('role','supplier').eq('is_approved',true).order('full_name'),
           projectQuery,

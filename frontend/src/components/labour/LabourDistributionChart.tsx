@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { projectOptionsResult } from '@/services/dashboardData';
 import { View, Text, ActivityIndicator } from 'react-native';
 import { supabase } from '../../lib/supabase';
 
@@ -36,11 +37,8 @@ export const LabourDistributionChart = ({ refreshTrigger = 0, pmId }: { refreshT
         }
 
         // Fetch all active projects
-        let query = supabase.from('projects').select('id, name').in('status', ['Active', 'active', 'In Progress', 'in_progress']);
-        if (pmId) {
-          query = query.eq('pm_id', pmId);
-        }
-        const { data: projects, error: projectError } = await query;
+        // Live projects only (not archived, cancelled, completed or test)
+        const { data: projects, error: projectError } = await projectOptionsResult({ pmId });
         if (projectError) throw projectError;
 
         // Fetch all attendance for today

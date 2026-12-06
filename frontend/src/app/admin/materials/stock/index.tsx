@@ -1,4 +1,5 @@
 import { useTableSort } from '@/hooks/useTableSort';
+import { projectOptionsResult, loadLiveProjects } from '@/services/dashboardData';
 import { SortableHeader, TableSortControl } from '@/components/common/SortableHeader';
 import { useTableRealtime } from '@/hooks/useTableRealtime';
 import { SearchInput } from '@/components/common/SearchInput';
@@ -58,7 +59,9 @@ export default function AdminStockLevels() {
         const { data, error } = await query;
         if (error) throw error;
 
-        let filteredData = (data || []).map(material => ({ ...material, project: firstRelation(material.project) }));
+        // Stock of archived, cancelled, completed and test projects is not shown.
+        const live = new Set((await loadLiveProjects()).map(p => p.id));
+        let filteredData = (data || []).filter(material => !material.project_id || live.has(material.project_id)).map(material => ({ ...material, project: firstRelation(material.project) }));
 
         if (isMounted) setMaterials(filteredData);
       } catch (err: any) {
@@ -89,7 +92,7 @@ export default function AdminStockLevels() {
 
   useEffect(() => {
     if (assignModalVisible) {
-      supabase.from('projects').select('id, name').eq('status', 'active').then(({ data }) => {
+      projectOptionsResult().then(({ data }) => {
         if (data) setProjects(data);
       });
     }

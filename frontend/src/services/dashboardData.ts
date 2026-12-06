@@ -177,3 +177,23 @@ export async function loadSiteStatus(today: string, pmId?: string): Promise<{ pr
     summary: { date: today, workersOnSite: onSiteNow, reportsToday: reported.size, projects: projects.length, deliveriesThisWeek: orders.error ? 0 : (orders.data || []).length, milestonesNext14 },
   };
 }
+
+/**
+ * Projects to offer in a picker (stock, payroll, attendance, orders): never test or archived projects.
+ * Completed projects are offered only where late records are normal (e.g. final payroll).
+ */
+export async function loadProjectOptions(options: { pmId?: string; includeCompleted?: boolean } = {}): Promise<{ id: string; name: string }[]> {
+  let query = db.from('projects').select('id, name, status, is_test').order('name');
+  if (options.pmId) query = query.eq('pm_id', options.pmId);
+  const { data, error } = await query;
+  if (error) throw error;
+  return ((data || []) as LiveProject[])
+    .filter(p => p.id && (isLiveProject(p) || (options.includeCompleted && !p.is_test && ['completed', 'done'].includes(String(p.status || '').trim().toLowerCase()))))
+    .map(p => ({ id: p.id, name: p.name }));
+}
+
+/** Same as loadProjectOptions, shaped like a Supabase result for code that awaits several queries. */
+export async function projectOptionsResult(options: { pmId?: string; includeCompleted?: boolean } = {}) {
+  try { return { data: await loadProjectOptions(options), error: null }; }
+  catch (error) { return { data: null, error: error as Error }; }
+}

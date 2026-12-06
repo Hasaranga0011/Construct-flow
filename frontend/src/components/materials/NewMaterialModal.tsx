@@ -1,4 +1,5 @@
 import { DateField } from '../common/DateField';
+import { projectOptionsResult } from '@/services/dashboardData';
 import { ModalViewport } from '../common/ModalViewport';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Modal } from 'react-native';
@@ -49,10 +50,8 @@ export const NewMaterialModal = ({ visible, onClose, onSuccess }: NewMaterialMod
     const fetchData = async () => {
       setFetchingData(true);
       try {
-        let projQuery = supabase.from('projects').select('id, name').eq('status', 'active');
-        if (isPM && user?.id) {
-          projQuery = projQuery.eq('pm_id', user.id);
-        }
+        // Live projects only (not archived, cancelled, completed or test)
+        const projQuery = projectOptionsResult({ pmId: isPM && user?.id ? user.id : undefined });
 
         const [projectsReq, materialsReq] = await Promise.all([
           projQuery,

@@ -1,4 +1,5 @@
 import { DateField } from '../common/DateField';
+import { projectOptionsResult } from '@/services/dashboardData';
 import { getApiUrl } from '../../lib/apiUrl';
 import { ModalViewport } from '../common/ModalViewport';
 import React, { useState, useEffect } from 'react';
@@ -42,7 +43,7 @@ export const CheckInWorkerModal = ({ visible, onClose, onSuccess }: CheckInWorke
       setFetchingData(true);
       try {
         const [projectsReq, workersReq] = await Promise.all([
-          supabase.from('projects').select('id, name').in('status', ['Active', 'active', 'In Progress', 'in_progress']),
+          projectOptionsResult(),
           supabase.from('profiles').select('id, full_name').eq('role', 'worker').eq('is_approved', true)
         ]);
 
