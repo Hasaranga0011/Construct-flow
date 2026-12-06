@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, TextProps, View, StyleSheet, TextStyle } from 'react-native';
+import { Pressable, Text, TextProps, View, StyleSheet, TextStyle, useWindowDimensions } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TableSortState } from '@/hooks/useTableSort';
 import { Select } from '@/components/ui/Select';
@@ -19,6 +19,9 @@ export function SortableHeader({sort,column,children,className='',style,...props
   </Pressable>;
 }
 export function TableSortControl({sort}:{sort:TableSortState}){
+  // On wide screens the column headers sort the table, so the extra dropdown is only for phones/tablets.
+  const {width}=useWindowDimensions();
+  if(width>=1024)return null;
   return <View className="flex-row flex-wrap items-center gap-3 mb-3" style={{minWidth:0}}>
     <View style={{width:240,maxWidth:'100%'}}><Select value={sort.column} placeholder="Sort by column" options={sort.columns.map(value=>({value,label:value}))} onValueChange={sort.select}/></View>
     {!!sort.column&&<Pressable accessibilityRole="button" accessibilityLabel="Reverse sort direction" onPress={()=>sort.select(sort.column)} style={{minHeight:44,justifyContent:'center'}}><Text className="text-sm font-semibold text-orange-700 dark:text-orange-400">{sort.direction==='asc'?'Ascending ↑':'Descending ↓'}</Text></Pressable>}

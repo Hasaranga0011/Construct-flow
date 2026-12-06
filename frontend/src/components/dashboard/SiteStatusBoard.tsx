@@ -38,7 +38,10 @@ function ProgressTrack({ progress, planned, state }: { progress: number; planned
     <View className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
       <View style={{ width: `${Math.max(progress, 1.5)}%`, backgroundColor: color }} className="h-full rounded-full" />
     </View>
-    {planned !== null && <View style={{ position: 'absolute', left: `${Math.min(99, Math.max(0, planned))}%`, top: -3, width: 2, height: 16, backgroundColor: '#334155', borderRadius: 1 }} accessibilityLabel={`Planned ${Math.round(planned)} percent`} />}
+    {/* Plan marker: where the work should be today. Hidden near 0%, where it would look like a glitch. */}
+    {planned !== null && planned >= 3 && <View style={{ position: 'absolute', left: `${Math.min(99, planned)}%`, top: -4, alignItems: 'center' }} accessibilityLabel={`Planned ${Math.round(planned)} percent`}>
+      <View style={{ width: 2, height: 18, backgroundColor: '#334155', borderRadius: 1 }} />
+    </View>}
   </View>;
 }
 
@@ -65,7 +68,7 @@ function ProjectSiteCard({ p, onOpen }: { p: ProjectHealth; onOpen: () => void }
 
     <View className="flex-row items-end justify-between mt-4">
       <Text className="text-3xl font-extrabold text-slate-900 dark:text-white">{Math.round(p.progress)}%</Text>
-      <Text className="text-xs text-slate-500 dark:text-slate-400 mb-1">{p.planned === null ? 'work done' : `work done · planned ${Math.round(p.planned)}%`}</Text>
+      <Text className="text-xs text-slate-500 dark:text-slate-400 mb-1">{p.planned === null ? 'work done' : `work done · plan ${Math.round(p.planned)}%`}</Text>
     </View>
     <ProgressTrack progress={p.progress} planned={p.planned} state={p.state} />
 

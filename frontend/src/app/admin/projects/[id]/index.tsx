@@ -14,11 +14,11 @@ import { useResponsive } from '../../../../hooks/useResponsive';
 import { roleLabel } from '../../../../utils/roles';
 import { getApiUrl } from '../../../../lib/apiUrl';
 import { getFreshAccessToken } from '../../../../services/api';
-import { AutoFitText } from '@/components/common/AutoFitText';
 import { ProjectImage } from '@/components/common/ProjectImage';
 import { RoleAvatar } from '@/components/common/RoleAvatar';
 import * as DocumentPicker from 'expo-document-picker';
 import { formatMoney } from '../../../../utils/format';
+import { ProjectHealthPanel } from '@/components/projects/ProjectHealthPanel';
 
 export default function AdminProjectDetailsPage() {
   const { id } = useLocalSearchParams();
@@ -343,7 +343,7 @@ export default function AdminProjectDetailsPage() {
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-lg font-medium">Project not found.</Text>
           </View>
         ) : (
-          <View className="max-w-4xl mx-auto w-full">
+          <View className="max-w-6xl mx-auto w-full">
 
             {/* Header Card */}
             <View className="bg-white rounded-3xl shadow-sm border border-gray-100 mb-6 overflow-hidden">
@@ -413,23 +413,8 @@ export default function AdminProjectDetailsPage() {
                 </View>
               )}
 
-              {/* Stats Row */}
-              <View style={isMobile ? { flexDirection: 'column', gap: 16, paddingTop: 24, borderTopWidth: 1, borderColor: '#F3F4F6' } : { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingTop: 24, borderTopWidth: 1, borderColor: '#F3F4F6' }}>
-                <View style={isMobile ? { width: '100%' } : { width: '30%' }}>
-                  <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs uppercase font-bold mb-1">Total Budget</Text>
-                  <AutoFitText value={`Rs. ${project.total_budget?.toLocaleString() || 'N/A'}`} maxFontSize={20} minFontSize={14} className="font-bold text-gray-800" />
-                </View>
-                <View style={isMobile ? { width: '100%' } : { width: '30%' }}>
-                  <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs uppercase font-bold mb-1">Spent Cost</Text>
-                  <AutoFitText value={`Rs. ${project.spent_cost?.toLocaleString() || '0'}`} maxFontSize={20} minFontSize={14} className="font-bold text-brand-orange" />
-                </View>
-                <View style={isMobile ? { width: '100%' } : { width: '30%' }}>
-                  <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-xs uppercase font-bold mb-1">Target End</Text>
-                  <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-medium text-gray-800">
-                    {new Date(project.end_date).toDateString()}
-                  </Text>
-                </View>
-              </View>
+              {/* Project health: work done vs plan, budget used, handover and stage timeline */}
+              <ProjectHealthPanel project={project} />
             </View>
           </View>
 
