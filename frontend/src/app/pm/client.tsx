@@ -8,6 +8,7 @@ import { ClientAccountsPanel } from '../../components/client/ClientAccountsPanel
 import { Icon } from '@/components/ui/Icon';
 import { supabase } from '../../lib/supabase';
 import { useResponsive } from '@/hooks/useResponsive';
+import { loadLiveProjects } from '@/services/dashboardData';
 
 export default function PMClientPortalScreen() {
   const { isMobile } = useResponsive();
@@ -35,15 +36,9 @@ export default function PMClientPortalScreen() {
         if (isMounted) setCurrentUserId(pmId);
 
         // Fetch counts for this PM
-        const { data: projects, error: projectError } = await supabase.from('projects').select('client_id').eq('pm_id', pmId);
-
-        if (projectError) throw projectError;
-        const clientIds = new Set<string>();
-        if (projects) {
-          projects.forEach(p => {
-            if (p.client_id) clientIds.add(p.client_id);
-          });
-        }
+        // Only this PM's live projects that have a client (archived, completed and test projects are history).
+        const projects = (await loadLiveProjects(pmId)).filter(p => p.client_id);
+        const clientIds = new Set<string>(projects.map(p => String(p.client_id)));
 
         if (clientIds.size > 0) {
           const { data: profiles } = await supabase.from('profiles').select('id, full_name, email').in('id', Array.from(clientIds));
@@ -53,7 +48,7 @@ export default function PMClientPortalScreen() {
         if (isMounted) {
           setStats({
             activeClients: clientIds.size,
-            sharedProjects: projects?.length || 0,
+            sharedProjects: projects.length,
           });
         }
       } catch (error: any) {
@@ -107,7 +102,7 @@ export default function PMClientPortalScreen() {
             </View>
             <View className="w-full md:flex-1">
               <StatCard
-                label="Your Shared Projects"
+                label="Your Live Client Projects"
                 value={stats.sharedProjects.toString()}
                 indicatorText=""
                 icon={<Icon name="folder-open" size={16} color="#9CA3AF" />}

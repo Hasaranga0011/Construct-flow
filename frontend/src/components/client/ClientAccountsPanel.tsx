@@ -9,6 +9,7 @@ import { notify, confirmAction } from '../../utils/notify';
 
 import { useResponsive } from '../../hooks/useResponsive';
 import { RoleAvatar } from '../common/RoleAvatar';
+import { isLiveProject } from '@/services/dashboardData';
 
 const ClientCard = ({
   initials,
@@ -47,15 +48,15 @@ const ClientCard = ({
 
           <View style={{ flex: 1 }}>
             <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 2 }]}>{clientName}</Text>
-            <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { fontSize: 13, color: '#6B7280', marginBottom: 2 }]}>{companyName || 'Independent'}</Text>
+            <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { fontSize: 13, color: '#6B7280', marginBottom: 2 }]}>{companyName || 'Private client'}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <Ionicons name="location-outline" size={14} color="#6B7280" />
               <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { fontSize: 13, color: '#6B7280' }]}>Project: {projectName}</Text>
             </View>
           </View>
 
-          <View style={{ backgroundColor: accessLevel === 'Full Access' ? '#DCFCE7' : '#F3F4F6', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
-            <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: accessLevel === 'Full Access' ? '#065F46' : '#6B7280', fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' }]}>
+          <View style={{ backgroundColor: accessLevel === 'Live project' ? '#DCFCE7' : '#F3F4F6', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
+            <Text maxFontSizeMultiplier={1.3} style={[{ flexShrink: 1, minWidth: 0 }, { color: accessLevel === 'Live project' ? '#065F46' : '#6B7280', fontSize: 10, fontWeight: 'bold', textTransform: 'uppercase' }]}>
               {accessLevel}
             </Text>
           </View>
@@ -87,14 +88,14 @@ const ClientCard = ({
       <View className="flex-1">
         <View className="flex-row items-center mb-1">
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text font-bold text-sm mr-2">{clientName}</Text>
-          <View className={`px-2 py-0.5 rounded ${accessLevel === 'Full Access' ? 'bg-[#DCFCE7]' : 'bg-gray-100'}`}>
-            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-[10px] font-semibold ${accessLevel === 'Full Access' ? 'text-brand-success' : 'text-gray-500'}`}>
+          <View className={`px-2 py-0.5 rounded ${accessLevel === 'Live project' ? 'bg-[#DCFCE7]' : 'bg-gray-100'}`}>
+            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-[10px] font-semibold ${accessLevel === 'Live project' ? 'text-brand-success' : 'text-gray-500'}`}>
               {accessLevel}
             </Text>
           </View>
         </View>
         {email ? <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs mb-0.5">{email}</Text> : null}
-        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs mb-0.5">Company: {companyName}</Text>
+        {companyName ? <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs mb-0.5">Company: {companyName}</Text> : null}
         <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 text-xs">Project: {projectName}</Text>
       </View>
 
@@ -295,25 +296,26 @@ export const ClientAccountsPanel = ({ refreshTrigger = 0, searchQuery = '', pmId
         if (error) throw error;
         if (data && data.length > 0) {
           const clientIds = data.map(c => c.id);
-          let projectQuery = supabase
+          let projectQuery = (supabase as any)
             .from('projects')
-            .select('name, client_id')
+            .select('name, client_id, status, is_test')
             .in('client_id', clientIds);
           if (pmId) projectQuery = projectQuery.eq('pm_id', pmId);
           const { data: clientProjects, error: projectError } = await projectQuery;
           if (projectError) throw projectError;
 
+          // Show the client's live projects by name; archived, completed and test projects are history.
           const clientsWithProjects = data.map(client => {
-            const myProjects = (clientProjects || []).filter((p: any) => p.client_id === client.id);
-            let projectName = 'N/A';
-            if (myProjects.length === 1) projectName = myProjects[0].name || 'Unnamed Project';
-            else if (myProjects.length > 1) projectName = 'Multiple Projects';
-
-            return {
-              ...client,
-              projectName
-            };
+            const all = ((clientProjects || []) as any[]).filter(p => p.client_id === client.id && !p.is_test);
+            const live = all.filter(p => isLiveProject(p));
+            const past = all.length - live.length;
+            const projectName = live.length
+              ? live.map(p => p.name || 'Unnamed project').join(', ')
+              : past ? `No live project (${past} closed)` : 'Not linked to a project yet';
+            return { ...client, projectName, hasLiveProject: live.length > 0 };
           });
+          // Clients on a live project first, then the newest accounts.
+          clientsWithProjects.sort((a, b) => Number(b.hasLiveProject) - Number(a.hasLiveProject));
           if (isMounted) setClients(clientsWithProjects);
         } else {
           if (isMounted) setClients([]);
@@ -341,7 +343,7 @@ export const ClientAccountsPanel = ({ refreshTrigger = 0, searchQuery = '', pmId
       <View className="flex-row flex-wrap gap-3 justify-between items-center mb-6">
         <View>
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-lg font-bold text-brand-text mb-1">Client Accounts</Text>
-          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text-muted text-xs">Manage access and project sharing</Text>
+          <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-text-muted text-xs">Client logins and the projects they can follow</Text>
         </View>
         <Pressable style={{ minHeight: 44, minWidth: 44 }} onPress={() => setLocalRefreshTrigger(v => v + 1)}>
           <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-brand-orange text-sm font-semibold">Refresh</Text>
@@ -367,9 +369,9 @@ export const ClientAccountsPanel = ({ refreshTrigger = 0, searchQuery = '', pmId
                   key={client.id}
                   initials={client.full_name?.substring(0, 2).toUpperCase() || 'NA'}
                   colorClass={colorClass}
-                  projectName={client.projectName || 'N/A'}
-                  accessLevel="Full Access"
-                  companyName={client.company_name || 'N/A'}
+                  projectName={client.projectName}
+                  accessLevel={client.hasLiveProject ? 'Live project' : 'No live project'}
+                  companyName={client.company_name || ''}
                   clientName={client.full_name || 'Unknown'}
                   email={client.email}
                   avatarUrl={client.avatar_url}

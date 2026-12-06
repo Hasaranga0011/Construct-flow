@@ -12,14 +12,18 @@ import { Icon } from '@/components/ui/Icon';
 import { supabase } from '../../lib/supabase';
 
 import { useResponsive } from '../../hooks/useResponsive';
+import { loadLiveProjects, receivableSummary, type ReceivableSummary } from '@/services/dashboardData';
+import { todayKey } from '@/services/workerData';
+import { formatMoney } from '@/utils/format';
 import { useTableRealtime } from '../../hooks/useTableRealtime';
 import { SearchInput } from '@/components/common/SearchInput';
 
 export default function ClientPortalScreen() {
   const [stats, setStats] = useState({
-    activeClients: 0,
-    sharedProjects: 0,
-    pendingInvoices: 0,
+    clients: 0,
+    clientsOnLiveProjects: 0,
+    clientProjects: 0,
+    receivable: { dueNow: 0, dueNowCount: 0, overdue: 0, overdueCount: 0, later: 0, laterCount: 0 } as ReceivableSummary,
   });
   const [loading, setLoading] = useState(true);
 
@@ -28,7 +32,7 @@ export default function ClientPortalScreen() {
   const [searchClients, setSearchClients] = useState<any[]>([]);
   const { isMobile } = useResponsive();
 
-  const { tick, lastUpdated } = useTableRealtime(['profiles', 'projects', 'invoices', 'client_activity', 'shared_documents']);
+  const { tick, lastUpdated } = useTableRealtime(['profiles', 'projects', 'client_payment_schedule', 'variation_orders', 'client_activity', 'shared_documents']);
 
   useEffect(() => {
     let isMounted = true;
@@ -37,19 +41,23 @@ export default function ClientPortalScreen() {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!sessionData?.session) return;
 
-        // Fetch counts
-        const [clientsReq, projectsReq, invoicesReq] = await Promise.all([
-          supabase.from('profiles').select('id, full_name, email, role', { count: 'exact' }).eq('role', 'client'),
-          supabase.from('projects').select('id', { count: 'exact', head: true }).eq('status', 'active'),
-          supabase.from('invoices').select('id', { count: 'exact', head: true }).in('status', ['Unpaid', 'Overdue'])
+        // Clients, the live projects they are on, and what they owe on the agreed payment schedule.
+        const [clientsReq, live, paymentsReq] = await Promise.all([
+          supabase.from('profiles').select('id, full_name, email, role').eq('role', 'client'),
+          loadLiveProjects(),
+          (supabase as any).from('client_payment_schedule').select('project_id, amount, status, due_date'),
         ]);
+        if (clientsReq.error) throw clientsReq.error;
+        const clientIds = new Set((clientsReq.data || []).map(c => c.id));
+        const clientProjects = live.filter(p => p.client_id && clientIds.has(p.client_id));
 
         if (isMounted) {
           setSearchClients(clientsReq.data || []);
           setStats({
-            activeClients: clientsReq.count || 0,
-            sharedProjects: projectsReq.count || 0,
-            pendingInvoices: invoicesReq.count || 0,
+            clients: clientIds.size,
+            clientsOnLiveProjects: new Set(clientProjects.map(p => p.client_id)).size,
+            clientProjects: clientProjects.length,
+            receivable: receivableSummary(paymentsReq.error ? [] : paymentsReq.data || [], new Set(clientProjects.map(p => p.id)), todayKey()),
           });
         }
       } catch (error) {
@@ -71,7 +79,7 @@ export default function ClientPortalScreen() {
   return (
     <View className="flex-1 bg-brand-light">
       <TopNav
-        title="Client Updates"
+        title="Clients"
         actionLabel="+ Invite Client"
         onActionPress={() => setModalVisible(true)}
       />
@@ -113,23 +121,29 @@ export default function ClientPortalScreen() {
           {/* Top Stat Cards Row */}
           <View style={isMobile ? { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 16 } : { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 24, marginHorizontal: -8 }}>
             <StatCard
-              label="Active Clients"
-              value={stats.activeClients.toString()}
-              indicatorText=""
+              label="Clients"
+              value={stats.clients.toString()}
+              indicatorText={`${stats.clientsOnLiveProjects} on a live project`}
+              indicatorType="neutral"
               icon={<Icon name="user-friends" size={16} color="#9CA3AF" />}
             />
             <StatCard
-              label="Shared Projects"
-              value={stats.sharedProjects.toString()}
-              indicatorText=""
+              label="Live Client Projects"
+              value={stats.clientProjects.toString()}
+              indicatorText="Clients can follow progress, reports and payments"
+              indicatorType="neutral"
               icon={<Icon name="folder-open" size={16} color="#9CA3AF" />}
             />
             <StatCard
-              label="Pending Invoices"
-              value={stats.pendingInvoices.toString()}
-              indicatorText="Requires client sign-off"
-              indicatorType="warning"
-              icon={<Ionicons name="time" size={16} color="#F97316" />}
+              label="Client Payments Due"
+              value={formatMoney(stats.receivable.dueNow)}
+              indicatorText={stats.receivable.overdueCount > 0
+                ? `${stats.receivable.overdueCount} overdue (${formatMoney(stats.receivable.overdue)}) · follow up`
+                : stats.receivable.laterCount > 0
+                  ? `Nothing overdue · ${formatMoney(stats.receivable.later)} scheduled later`
+                  : 'Nothing due on the payment schedule'}
+              indicatorType={stats.receivable.overdueCount > 0 ? 'danger' : 'success'}
+              icon={<Ionicons name="cash-outline" size={16} color={stats.receivable.overdueCount > 0 ? '#DC2626' : '#10B981'} />}
             />
           </View>
 

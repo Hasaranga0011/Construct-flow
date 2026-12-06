@@ -8,7 +8,7 @@ export const CLOSED_PROJECT_STATUSES = ['completed', 'done', 'cancelled', 'cance
 export type LiveProject = {
   id: string; name: string; status?: string | null; location?: string | null; is_test?: boolean | null;
   total_budget?: number | null; spent_cost?: number | null; completion_percentage?: number | null;
-  start_date?: string | null; end_date?: string | null; pm_id?: string | null;
+  start_date?: string | null; end_date?: string | null; pm_id?: string | null; client_id?: string | null;
 };
 
 export function isLiveProject(p: { status?: string | null; is_test?: boolean | null }): boolean {
@@ -21,7 +21,7 @@ const db: any = supabase;
 /** Live (not closed, not test) projects, optionally only one project manager's. */
 export async function loadLiveProjects(pmId?: string): Promise<LiveProject[]> {
   let query = db.from('projects')
-    .select('id, name, status, location, is_test, total_budget, spent_cost, completion_percentage, start_date, end_date, pm_id');
+    .select('id, name, status, location, is_test, total_budget, spent_cost, completion_percentage, start_date, end_date, pm_id, client_id');
   if (pmId) query = query.eq('pm_id', pmId);
   const { data, error } = await query;
   if (error) throw error;
@@ -205,4 +205,28 @@ export async function projectOptionsResult(options: { pmId?: string; includeComp
 export async function scopedProjectIds(allowed: string[] | undefined, pmId?: string): Promise<string[]> {
   if (allowed) return allowed;
   return (await loadLiveProjects(pmId)).map(p => p.id);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Client accounts: what each client owes on the agreed payment schedule (accounts receivable).
+
+export type ClientPaymentRow = { project_id: string; amount: number | null; status: string | null; due_date: string | null };
+export type ReceivableSummary = { dueNow: number; dueNowCount: number; overdue: number; overdueCount: number; later: number; laterCount: number };
+
+/**
+ * Open (unpaid, not waived) schedule items of the given projects, split into what is due by today
+ * and what falls due later. An item past its due date is overdue even if its status still says Pending.
+ */
+export function receivableSummary(rows: ClientPaymentRow[], projectIds: Set<string>, today: string): ReceivableSummary {
+  const out: ReceivableSummary = { dueNow: 0, dueNowCount: 0, overdue: 0, overdueCount: 0, later: 0, laterCount: 0 };
+  for (const r of rows) {
+    const status = String(r.status || '').toLowerCase();
+    if (!projectIds.has(r.project_id) || (status !== 'pending' && status !== 'overdue')) continue;
+    const amount = Number(r.amount) || 0;
+    const due = String(r.due_date || '').slice(0, 10);
+    if (status === 'overdue' || (due && due < today)) { out.overdue += amount; out.overdueCount += 1; }
+    if (status === 'overdue' || (due && due <= today)) { out.dueNow += amount; out.dueNowCount += 1; }
+    else { out.later += amount; out.laterCount += 1; }
+  }
+  return out;
 }

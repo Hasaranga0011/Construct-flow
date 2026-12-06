@@ -34,4 +34,18 @@ test('Schedule state reads like a site status sheet', () => {
   assert.equal(d.scheduleState(0, 0, '2027-06-01', '2026-12-06', '2027-01-01'), 'Not started');
   assert.equal(d.scheduleState(10, null, null, '2026-12-06', null), 'No plan');
 });
+test('Client payments due: overdue by date or status, later items kept apart', () => {
+  const rows = [
+    { project_id: 'a', amount: 100, status: 'Pending', due_date: '2026-12-01' },
+    { project_id: 'a', amount: 50, status: 'Pending', due_date: '2026-12-06' },
+    { project_id: 'a', amount: 70, status: 'Overdue', due_date: '2026-12-20' },
+    { project_id: 'a', amount: 30, status: 'Pending', due_date: '2027-01-10' },
+    { project_id: 'a', amount: 999, status: 'Paid', due_date: '2026-11-01' },
+    { project_id: 'a', amount: 999, status: 'Waived', due_date: '2026-11-01' },
+    { project_id: 'archived', amount: 999, status: 'Pending', due_date: '2026-11-01' },
+  ];
+  const r = d.receivableSummary(rows, new Set(['a']), '2026-12-06');
+  assert.deepEqual({ ...r }, { dueNow: 220, dueNowCount: 3, overdue: 170, overdueCount: 2, later: 30, laterCount: 1 });
+});
+
 console.log(`${count} dashboard rule tests passed.`);
