@@ -1,5 +1,5 @@
 import type { ScrollView as ScrollViewHandle } from 'react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, KeyboardAvoidingView, Platform, Pressable, ActivityIndicator } from 'react-native';
 import { ContentScrollView as ScrollView } from '@/components/common/ContentScrollView';
 import { TopNav } from '@/components/common/TopNav';
@@ -22,6 +22,21 @@ type Message = {
   created_at: string;
 };
 
+type Tab = 'private' | 'group';
+
+/**
+ * A message belongs to the private client chat of this role when it goes client → role or role → client,
+ * and to the project group chat when it is addressed to everyone. Staff never see another role's private chat.
+ */
+export function messageTab(m: { sender_role?: string | null; receiver_role?: string | null; receiver_id?: string | null }, myRole: string): Tab | null {
+  if (m.receiver_role === 'All' || (!m.receiver_id && !m.receiver_role)) return 'group';
+  if ((m.sender_role === 'client' && m.receiver_role === myRole) || (m.sender_role === myRole && m.receiver_role === 'client')) return 'private';
+  return null;
+}
+
+// Roles the client can message privately (matches the client's channel list).
+const PRIVATE_ROLES = ['super_admin', 'pm', 'site_manager'];
+
 export default function StaffMessagesThread({ threadId }: { threadId: string }) {
   const { user, role } = useAuth();
   const effectiveRole = role === 'admin' ? 'super_admin' : role;
@@ -29,7 +44,9 @@ export default function StaffMessagesThread({ threadId }: { threadId: string }) 
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [projectName, setProjectName] = useState('Client Conversation');
-  const [, setClientId] = useState<string | null>(null);
+  const [clientId, setClientId] = useState<string | null>(null);
+  const canPrivate = PRIVATE_ROLES.includes(String(effectiveRole));
+  const [tab, setTab] = useState<Tab>(canPrivate ? 'private' : 'group');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -122,13 +139,10 @@ export default function StaffMessagesThread({ threadId }: { threadId: string }) 
     setSending(true);
     setSendError(null);
     try {
-      const data = await api.messages.send({
-        project_id: threadId,
-        sender_id: user.id,
-        sender_role: effectiveRole || undefined,
-        receiver_role: 'All',
-        content: trimmed,
-      });
+      if (tab === 'private' && !clientId) throw new Error('No client is linked to this project yet.');
+      const data = await api.messages.send(tab === 'private'
+        ? { project_id: threadId, sender_id: user.id, sender_role: effectiveRole || undefined, receiver_id: clientId!, content: trimmed }
+        : { project_id: threadId, sender_id: user.id, sender_role: effectiveRole || undefined, receiver_role: 'All', content: trimmed });
       if (data) {
         setMessages(current => current.some(m => m.id === data.id) ? current : [...current, data as Message]);
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -141,11 +155,32 @@ export default function StaffMessagesThread({ threadId }: { threadId: string }) 
     }
   };
 
+  const visible = useMemo(() => messages.filter(m => messageTab(m, String(effectiveRole)) === tab), [messages, tab, effectiveRole]);
+  const unreadPrivate = useMemo(() => messages.filter(m => messageTab(m, String(effectiveRole)) === 'private' && m.sender_role === 'client' && !(m as any).is_read).length, [messages, effectiveRole]);
+  const myTitle = roleLabel(String(effectiveRole));
+
   const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('en-LK', { hour: '2-digit', minute: '2-digit' });
 
   return (
     <KeyboardAvoidingView className="flex-1 bg-brand-light dark:bg-[#0F172A]" behavior={Platform.OS === 'web' ? undefined : Platform.OS === 'ios' ? 'padding' : 'height'}>
       <TopNav title={projectName + " Chat"} showAction={false} />
+      <View className="px-4 pt-3 pb-2 bg-brand-light dark:bg-[#0F172A] border-b border-gray-100 dark:border-gray-800">
+        {canPrivate && <View className="flex-row bg-gray-100 dark:bg-[#1E293B] p-1 rounded-xl self-start" style={{ gap: 4 }}>
+          {([['private', 'Client (private)'], ['group', 'Project group']] as const).map(([key, label]) => (
+            <Pressable key={key} onPress={() => setTab(key)} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
+              style={{ minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', flexDirection: 'row', alignItems: 'center' }}
+              className={`rounded-lg ${tab === key ? 'bg-white dark:bg-[#0F172A] shadow-sm' : ''}`}>
+              <Text maxFontSizeMultiplier={1.3} className={`text-sm font-semibold ${tab === key ? 'text-brand-orange' : 'text-gray-600 dark:text-gray-300'}`}>{label}</Text>
+              {key === 'private' && unreadPrivate > 0 && tab !== 'private' && <View className="ml-2 bg-brand-orange rounded-full px-1.5" style={{ minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center' }}><Text className="text-white text-[10px] font-bold">{unreadPrivate}</Text></View>}
+            </Pressable>
+          ))}
+        </View>}
+        <Text maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mt-2">
+          {tab === 'private'
+            ? `Only you (${myTitle}) and the client see this conversation. The client picks "${myTitle}" in their messages to reply here.`
+            : 'Everyone on this project sees the group chat: the client, admin, project manager and site manager.'}
+        </Text>
+      </View>
       <ScrollView keyboardShouldPersistTaps="handled" ref={scrollRef} className="flex-1 p-4" showsVerticalScrollIndicator={false}>
         {loading ? (
           <ActivityIndicator color="#F97316" className="mt-10" />
@@ -156,12 +191,14 @@ export default function StaffMessagesThread({ threadId }: { threadId: string }) 
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-white font-bold">Retry</Text>
             </Pressable>
           </View>
-        ) : messages.length === 0 ? (
+        ) : visible.length === 0 ? (
           <View className="items-center py-20">
             <Ionicons name="chatbubbles-outline" size={48} color="#D1D5DB" />
-            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 mt-4 text-center">No messages yet. Say hello to the client.</Text>
+            <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-500 mt-4 text-center">
+              {tab === 'private' ? (clientId ? 'No private messages with the client yet.' : 'No client is linked to this project yet.') : 'No group messages yet.'}
+            </Text>
           </View>
-        ) : messages.map(message => {
+        ) : visible.map(message => {
           const isSender = message.sender_id === user?.id;
           const senderName = isSender ? 'You' : (profiles[message.sender_id] || (message.sender_role ? roleLabel(message.sender_role) : 'Client'));
           return (
@@ -194,7 +231,7 @@ export default function StaffMessagesThread({ threadId }: { threadId: string }) 
         onChangeText={setInput}
         onSend={sendMessage}
         sending={sending}
-        placeholder="Message client..."
+        placeholder={tab === 'private' ? 'Message the client privately...' : 'Message everyone on the project...'}
       />
     </KeyboardAvoidingView>
   );

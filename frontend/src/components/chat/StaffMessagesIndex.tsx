@@ -7,6 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { isLiveProject } from '../../services/dashboardData';
+import { messageTab } from './StaffMessagesThread';
 
 type Project = { id: string; name: string; status?: string | null; is_test?: boolean | null };
 type Message = { id: string; project_id: string; message_text?: string | null; created_at: string; sender_id: string; sender_role?: string; receiver_role?: string; receiver_id?: string; read_at?: string | null; is_read?: boolean };
@@ -96,11 +97,13 @@ export default function StaffMessagesIndex({ basePath }: { basePath: string }) {
   }, [user, role]);
 
   const [search, setSearch] = useState('');
+  const myRole = role === 'admin' ? 'super_admin' : String(role || '');
   const conversations = useMemo(() => {
     const term = search.trim().toLowerCase();
     return projects
       .map(project => {
-        const mine = latestMessages.filter(m => m.project_id === project.id);
+        // Only the group chat and this role's own private chat with the client.
+        const mine = latestMessages.filter(m => m.project_id === project.id && messageTab(m as any, myRole) !== null);
         const last = mine[0];
         const unread = mine.filter(m => m.sender_role === 'client' && !m.is_read && !m.read_at).length;
         const preview = last ? (last.message_text || (last as any).content || (last as any).message || 'Message') : '';
@@ -113,7 +116,7 @@ export default function StaffMessagesIndex({ basePath }: { basePath: string }) {
       .sort((a, b) => (b.unread > 0 ? 1 : 0) - (a.unread > 0 ? 1 : 0)
         || String(b.last?.created_at || '').localeCompare(String(a.last?.created_at || ''))
         || a.project.name.localeCompare(b.project.name));
-  }, [projects, latestMessages, search]);
+  }, [projects, latestMessages, search, myRole]);
 
   const when = (iso?: string) => {
     if (!iso) return '';

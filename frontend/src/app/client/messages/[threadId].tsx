@@ -30,8 +30,6 @@ const CHANNELS: { key: Channel; label: string }[] = [
   { key: 'pm',           label: 'Project Manager' },
   { key: 'super_admin',  label: 'Admin' },
   { key: 'site_manager', label: 'Site Manager' },
-  { key: 'supplier',     label: 'Supplier' },
-  { key: 'worker',       label: 'Worker' },
 ];
 
 /**
