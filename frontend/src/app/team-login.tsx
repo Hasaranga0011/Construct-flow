@@ -81,7 +81,7 @@ export default function LoginScreen() {
     if (error) {
       await clearLoginPortal();
       setPassword('');
-      setErrorMsg('Incorrect email/username or password');
+      setErrorMsg(/deactivated/i.test(error.message) ? error.message : 'Incorrect email/username or password');
       setLoading(false);
       return;
     }

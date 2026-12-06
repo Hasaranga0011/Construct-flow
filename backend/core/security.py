@@ -30,6 +30,9 @@ def _fetch_auth_user(token: str):
         return client_for_token(token).auth.get_user(token)
 
 
+ACCOUNT_DEACTIVATED = "This account has been deactivated. Please contact your administrator."
+
+
 def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
     token = (credentials.credentials or "").strip()
     if not token:
@@ -42,7 +45,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
 
         try:
             # Authorization comes from the protected profile, never editable user metadata.
-            profile_response = client_for_token(token).table("profiles").select("role,is_approved").eq("id", user_response.user.id).single().execute()
+            profile_response = client_for_token(token).table("profiles").select("*").eq("id", user_response.user.id).single().execute()
             role = normalize_role(profile_response.data.get("role") if profile_response.data else None)
         except _NETWORK_ERRORS as network_err:
             raise HTTPException(status_code=503, detail=AUTH_SERVICE_UNAVAILABLE) from network_err
@@ -52,6 +55,8 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
             raise HTTPException(status_code=403, detail="An authorized profile is required")
         if profile_response.data.get("is_approved") is not True:
             raise HTTPException(status_code=403, detail="Your account is pending administrator approval")
+        if profile_response.data.get("is_active") is False:
+            raise HTTPException(status_code=403, detail=ACCOUNT_DEACTIVATED)
 
         user_data = {
             "id": user_response.user.id,

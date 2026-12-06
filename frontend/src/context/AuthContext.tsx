@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { DEACTIVATED_MESSAGE } from '../utils/accountStatus';
 import { normalizeRole } from '../utils/auth';
 import { getApiUrl } from '../lib/apiUrl';
 import { consumeLoginPortal, portalAccessError } from '../lib/loginPortal';
@@ -51,9 +52,14 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     try {
       const { data: profile } = await supabase
         .from('profiles')
-        .select('role, is_approved, avatar_url, full_name')
+        .select('*')
         .eq('id', userId)
         .single();
+      if (profile && activeUserId.current === userId && (profile as any).is_active === false) {
+        setPortalError(DEACTIVATED_MESSAGE);
+        await supabase.auth.signOut();
+        return;
+      }
       if (profile && activeUserId.current === userId) {
         setAvatarUrl(profile.avatar_url || null);
         setFullName(profile.full_name || null);
@@ -139,10 +145,21 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
-          .select('role, is_approved, avatar_url, full_name')
+          .select('*')
           .eq('id', nextSession.user.id)
           .single();
         if (profileError || !profile) throw new Error("An authorized profile is required");
+        // A deactivated account keeps its records but may not use the app.
+        if ((profile as any).is_active === false) {
+          if (mounted) {
+            setPortalError(DEACTIVATED_MESSAGE);
+            setSession(null);
+            setUser(null);
+            setRole(null);
+          }
+          await supabase.auth.signOut();
+          return;
+        }
         if (profile) {
           if (profile.role) resolvedRole = normalizeRole(profile.role);
           if (profile.is_approved !== undefined && profile.is_approved !== null) resolvedIsApproved = Boolean(profile.is_approved);

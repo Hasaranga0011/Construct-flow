@@ -16,6 +16,7 @@ export default function AccessDeniedModal({ visible, message, switchTo, onClose 
   const router = useRouter();
   const target = switchTo === 'team' ? '/team-login' : '/partner-login';
   const label = switchTo === 'team' ? 'Go to Team Login' : 'Go to Partner Login';
+  const deactivated = /deactivated/i.test(message);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -28,17 +29,17 @@ export default function AccessDeniedModal({ visible, message, switchTo, onClose 
             <Ionicons name="warning" size={34} color="#D97706" />
           </View>
           <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 20, fontWeight: '800', color: '#111827', marginBottom: 8, textAlign: 'center' }}>
-            Access Denied
+            {deactivated ? 'Account deactivated' : 'Access Denied'}
           </Text>
           <Text maxFontSizeMultiplier={1.3} style={{ fontSize: 14, lineHeight: 20, color: '#4B5563', textAlign: 'center', marginBottom: 22 }}>
             {message}
           </Text>
-          <Pressable
+          {!deactivated && <Pressable
             onPress={() => { onClose(); router.replace(target as any); }}
             style={{ minHeight: 46, width: '100%', backgroundColor: '#F97316', borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}
           >
             <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>{label} →</Text>
-          </Pressable>
+          </Pressable>}
           <Pressable
             onPress={onClose}
             style={{ minHeight: 46, width: '100%', backgroundColor: '#F3F4F6', borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}

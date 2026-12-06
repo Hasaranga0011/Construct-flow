@@ -15,10 +15,12 @@ import { useResponsive } from '../../../hooks/useResponsive';
 import { FilterChipGrid } from '@/components/common/FilterChipGrid';
 import { roleLabel } from '../../../utils/roles';
 import { RoleAvatar } from '@/components/common/RoleAvatar';
+import { useAuth } from '@/context/AuthContext';
+import { accountState, setUserActive, reassignNote } from '@/services/userStatus';
 
 export default function AdminUsersList() {
   const router = useRouter();
-  const tableSort = useTableSort({"User":r=>r.full_name,"Role":r=>r.role,"Contact":r=>r.email||r.contact_number,"Status":r=>r.is_approved});
+  const tableSort = useTableSort({"User":r=>r.full_name,"Role":r=>r.role,"Contact":r=>r.email||r.contact_number,"Status":r=>accountState(r)});
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -26,6 +28,8 @@ export default function AdminUsersList() {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [statusId, setStatusId] = useState<string | null>(null);
+  const { user: me } = useAuth();
   const { isMobile } = useResponsive();
 
   useEffect(() => {
@@ -52,7 +56,7 @@ export default function AdminUsersList() {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('id, full_name, email, role, is_approved, avatar_url, contact_number, created_at')
+          .select('*')
           .order('created_at', { ascending: false });
 
         if (error) throw error;
@@ -130,16 +134,43 @@ export default function AdminUsersList() {
     }
   };
 
+  // Deactivate keeps every record (reports, attendance, pay, orders) but stops the person signing in.
+  const handleToggleActive = async (u: any) => {
+    const activate = u.is_active === false;
+    const name = u.full_name || 'this user';
+    const confirmed = await confirmAction(
+      activate ? 'Reactivate account' : 'Deactivate account',
+      activate
+        ? `Reactivate ${name}? They will be able to sign in again with their existing login.`
+        : `Deactivate ${name}? They will be signed out and cannot sign in. All their records stay, and you can reactivate the account at any time.`
+    );
+    if (!confirmed) return;
+    setStatusId(u.id);
+    try {
+      const result = await setUserActive(u.id, activate);
+      setUsers(prev => prev.map(x => (x.id === u.id ? { ...x, is_active: activate } : x)));
+      const note = reassignNote(result);
+      if (note) toast.error(`${result.message}${note}`);
+      else toast.success(result.message);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not change account status');
+    } finally {
+      setStatusId(null);
+    }
+  };
+
+  const inactiveCount = useMemo(() => users.filter(u => u.is_active === false).length, [users]);
   const pendingCount = useMemo(
-    () => users.filter(u => u.is_approved === false).length,
+    () => users.filter(u => u.is_approved === false && u.is_active !== false).length,
     [users]
   );
 
-  const roles = ['All', 'pending', 'admin', 'pm', 'site_manager', 'client', 'supplier', 'worker'];
+  const roles = ['All', 'pending', 'inactive', 'admin', 'pm', 'site_manager', 'client', 'supplier', 'worker'];
 
   const formatRoleDisplay = (role: string) => {
     if (role === 'All') return 'All';
     if (role === 'pending') return pendingCount > 0 ? `Pending (${pendingCount})` : 'Pending';
+    if (role === 'inactive') return inactiveCount > 0 ? `Inactive (${inactiveCount})` : 'Inactive';
     return roleLabel(role);
   };
 
@@ -157,7 +188,9 @@ export default function AdminUsersList() {
     const q = search.trim().toLowerCase();
     return users.filter(row => {
       if (roleFilter === 'pending') {
-        if (row.is_approved !== false) return false;
+        if (accountState(row) !== 'Pending') return false;
+      } else if (roleFilter === 'inactive') {
+        if (row.is_active !== false) return false;
       } else if (roleFilter !== 'All') {
         const r = String(row.role || '').toLowerCase();
         if (roleFilter === 'admin') {
@@ -255,13 +288,15 @@ export default function AdminUsersList() {
               <View className="py-20 items-center justify-center">
                 <Ionicons name="people-outline" size={48} color="#D1D5DB" className="mb-4" />
                 <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-400 text-lg font-medium">
-                  {roleFilter === 'pending' ? 'No pending users awaiting approval.' : 'No users found.'}
+                  {roleFilter === 'pending' ? 'No pending users awaiting approval.' : roleFilter === 'inactive' ? 'No deactivated accounts.' : 'No users found.'}
                 </Text>
               </View>
             ) : isMobile ? (
               tableSort.sort(filteredRows).map(u => {
                 const colors = getRoleColor(u.role);
-                const isPending = u.is_approved === false;
+                const state = accountState(u);
+                const isPending = state === 'Pending';
+                const isSelf = u.id === me?.id;
                 const isApproving = approvingId === u.id;
                 const isRejecting = rejectingId === u.id;
                 const isBusy = isApproving || isRejecting;
@@ -286,6 +321,11 @@ export default function AdminUsersList() {
                         {isPending && (
                           <View className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200">
                             <Text className="text-[10px] font-bold uppercase text-amber-700">Pending</Text>
+                          </View>
+                        )}
+                        {state === 'Inactive' && (
+                          <View className="px-2.5 py-1 rounded-full bg-gray-100 border border-gray-300">
+                            <Text className="text-[10px] font-bold uppercase text-gray-600">Inactive</Text>
                           </View>
                         )}
                         <View className={`px-3 py-1 rounded-full ${colors.bg} shrink-0 self-start`}>
@@ -334,6 +374,17 @@ export default function AdminUsersList() {
                           </Pressable>
                         </>
                       )}
+                      {!isPending && !isSelf && (
+                        <Pressable style={{ minHeight: 44 }}
+                          disabled={statusId === u.id}
+                          onPress={() => handleToggleActive(u)}
+                          className={`flex-1 min-w-[100px] py-2.5 rounded-lg items-center justify-center border ${state === 'Inactive' ? 'bg-emerald-600 border-emerald-600' : 'bg-white border-gray-300'}`}
+                        >
+                          {statusId === u.id ? <ActivityIndicator size="small" color={state === 'Inactive' ? '#fff' : '#6B7280'} /> : (
+                            <Text maxFontSizeMultiplier={1.3} className={`text-sm font-bold ${state === 'Inactive' ? 'text-white' : 'text-gray-700'}`}>{state === 'Inactive' ? 'Reactivate' : 'Deactivate'}</Text>
+                          )}
+                        </Pressable>
+                      )}
                       <Pressable style={{ minHeight: 44, minWidth: 44 }}
                         // @ts-ignore
                         onPress={() => router.push(`/admin/users/${u.id}`)}
@@ -347,7 +398,9 @@ export default function AdminUsersList() {
               })
             ) : (
               tableSort.sort(filteredRows).map(u => {
-                const isPending = u.is_approved === false;
+                const state = accountState(u);
+                const isPending = state === 'Pending';
+                const isSelf = u.id === me?.id;
                 const isApproving = approvingId === u.id;
                 const isRejecting = rejectingId === u.id;
                 const isBusy = isApproving || isRejecting;
@@ -379,9 +432,9 @@ export default function AdminUsersList() {
                     </View>
 
                     <View className="w-[12%]">
-                      <View className={`px-2.5 py-0.5 rounded-full self-start ${isPending ? 'bg-amber-50 border border-amber-200' : 'bg-emerald-50 border border-emerald-200'}`}>
-                        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-[11px] font-bold ${isPending ? 'text-amber-700' : 'text-emerald-700'}`}>
-                          {isPending ? 'Pending' : 'Active'}
+                      <View className={`px-2.5 py-0.5 rounded-full self-start border ${isPending ? 'bg-amber-50 border-amber-200' : state === 'Inactive' ? 'bg-gray-100 border-gray-300' : 'bg-emerald-50 border-emerald-200'}`}>
+                        <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={`text-[11px] font-bold ${isPending ? 'text-amber-700' : state === 'Inactive' ? 'text-gray-600' : 'text-emerald-700'}`}>
+                          {state}
                         </Text>
                       </View>
                     </View>
@@ -420,6 +473,22 @@ export default function AdminUsersList() {
                             )}
                           </Pressable>
                         </>
+                      )}
+                      {!isPending && !isSelf && (
+                        <Pressable
+                          style={{ minHeight: 36 }}
+                          disabled={statusId === u.id}
+                          onPress={() => handleToggleActive(u)}
+                          accessibilityLabel={`${state === 'Inactive' ? 'Reactivate' : 'Deactivate'} ${u.full_name || 'user'}`}
+                          className={`px-3 py-1.5 rounded-md flex-row items-center border ${state === 'Inactive' ? 'bg-emerald-600 border-emerald-600' : 'bg-white border-gray-300 hover:bg-gray-50'}`}
+                        >
+                          {statusId === u.id ? <ActivityIndicator size="small" color={state === 'Inactive' ? '#fff' : '#6B7280'} /> : (
+                            <>
+                              <Ionicons name={state === 'Inactive' ? 'play-circle-outline' : 'pause-circle-outline'} size={14} color={state === 'Inactive' ? '#fff' : '#4B5563'} />
+                              <Text maxFontSizeMultiplier={1.3} className={`text-xs font-bold ml-1 ${state === 'Inactive' ? 'text-white' : 'text-gray-700'}`}>{state === 'Inactive' ? 'Reactivate' : 'Deactivate'}</Text>
+                            </>
+                          )}
+                        </Pressable>
                       )}
                       <Pressable style={{ minHeight: 36, minWidth: 44 }}
                         // @ts-ignore

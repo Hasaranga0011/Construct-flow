@@ -472,6 +472,101 @@ def reject_user(
 
 
 # -----------------------------------------------------------------------
+# PATCH /admin/users/{user_id}/status  — activate / deactivate an account
+# -----------------------------------------------------------------------
+
+# Supabase Auth bans for a fixed duration; 100 years means "until an admin reactivates".
+_BAN_FOREVER = "876000h"
+
+
+class UserStatusUpdate(BaseModel):
+    active: bool
+    reason: Optional[str] = Field(default=None, max_length=300)
+
+
+def _live_assignments(admin_db, user_id: str) -> List[str]:
+    """Names of live projects this user still runs (as PM or site manager), so the admin can reassign them."""
+    closed = {"completed", "done", "cancelled", "canceled", "archived"}
+    names: Dict[str, str] = {}
+    try:
+        for p in admin_db.table("projects").select("id, name, status, is_test").eq("pm_id", user_id).execute().data or []:
+            if not p.get("is_test") and str(p.get("status") or "").strip().lower() not in closed:
+                names[p["id"]] = p.get("name") or "Unnamed project"
+        sites = admin_db.table("site_manager_sites").select("project_id").eq("site_manager_id", user_id).execute().data or []
+        ids = [s["project_id"] for s in sites if s.get("project_id") and s["project_id"] not in names]
+        if ids:
+            for p in admin_db.table("projects").select("id, name, status, is_test").in_("id", ids).execute().data or []:
+                if not p.get("is_test") and str(p.get("status") or "").strip().lower() not in closed:
+                    names[p["id"]] = p.get("name") or "Unnamed project"
+    except Exception as err:  # the status change must not fail because this lookup did
+        logger.warning(f"Assignment lookup failed for {user_id}: {err}")
+    return sorted(names.values())
+
+
+@router.patch("/users/{user_id}/status")
+def set_user_status(
+    user_id: str,
+    payload: UserStatusUpdate,
+    current_user: dict = Depends(get_current_user),
+) -> Dict:
+    """Deactivate keeps every record but stops sign-in; activate restores access."""
+    _require_admin(current_user)
+    if str(user_id) == str(current_user.get("id")) and not payload.active:
+        raise HTTPException(status_code=400, detail="You cannot deactivate your own admin account")
+    admin_db = _admin_supabase()
+
+    row = admin_db.table("profiles").select("*").eq("id", user_id).maybe_single().execute()
+    profile = row.data if row else None
+    if not profile:
+        raise HTTPException(status_code=404, detail="User not found")
+    name = profile.get("full_name") or "User"
+
+    if not payload.active and normalize_role(profile.get("role")) == "super_admin":
+        admins = admin_db.table("profiles").select("id, role, is_active, is_approved").execute().data or []
+        others = [a for a in admins if a["id"] != user_id and normalize_role(a.get("role")) == "super_admin"
+                  and a.get("is_active") is not False and a.get("is_approved") is True]
+        if not others:
+            raise HTTPException(status_code=400, detail="At least one active administrator must remain")
+
+    from datetime import datetime, timezone
+    changes = {
+        "is_active": payload.active,
+        "deactivated_at": None if payload.active else datetime.now(timezone.utc).isoformat(),
+        "deactivated_by": None if payload.active else current_user.get("id"),
+        "deactivation_reason": None if payload.active else ((payload.reason or "").strip() or None),
+    }
+    upd = admin_db.table("profiles").update(changes).eq("id", user_id).execute()
+    if not upd.data:
+        raise HTTPException(status_code=500, detail="Failed to update account status")
+
+    # Stop (or allow again) new sign-ins for this account in Supabase Auth.
+    sign_in_blocked = None
+    try:
+        admin_db.auth.admin.update_user_by_id(user_id, {"ban_duration": "none" if payload.active else _BAN_FOREVER})
+        sign_in_blocked = not payload.active
+    except Exception as auth_err:
+        logger.warning(f"Auth ban update failed for {user_id}: {auth_err}")
+
+    if payload.active:
+        try:
+            create_notification(
+                type="general", user_id=user_id, title="Account reactivated",
+                message=f"Hi {name}, your ConstructFlow account has been reactivated by an administrator.",
+                target_user_id=user_id, sent_via="in_app", workflow=True)
+        except Exception as notif_err:
+            logger.warning(f"Reactivation notification failed for {user_id}: {notif_err}")
+
+    return {
+        "ok": True,
+        "id": user_id,
+        "is_active": payload.active,
+        "sign_in_blocked": sign_in_blocked,
+        "still_assigned": [] if payload.active else _live_assignments(admin_db, user_id),
+        "message": f"{name} has been {'reactivated' if payload.active else 'deactivated'}.",
+    }
+
+
+# -----------------------------------------------------------------------
 # DELETE /admin/users/{user_id}
 # -----------------------------------------------------------------------
 

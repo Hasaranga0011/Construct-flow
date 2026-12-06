@@ -293,7 +293,12 @@ def username_login(payload: UsernameLogin):
         if not identity or not result.session:
             raise failure
         return {'access_token':result.session.access_token,'refresh_token':result.session.refresh_token}
-    except Exception:
+    except HTTPException:
+        raise
+    except Exception as err:
+        # A deactivated account is banned in Supabase Auth; say so instead of "wrong password".
+        if 'banned' in str(err).lower():
+            raise HTTPException(403, 'This account has been deactivated. Please contact your administrator.') from None
         raise failure from None
 
 
