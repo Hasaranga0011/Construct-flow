@@ -150,7 +150,7 @@ const results = [];
     });
     await scenario('pm', true, async(page,mutations)=>{
       await page.goto(base+'/pm/projects/'+uid+'/commercial');
-      await page.getByRole('button',{name:'Add payment',exact:true}).click();
+      await page.getByRole('button',{name:'Add client payment',exact:true}).click();
       await page.getByLabel('Payment description',{exact:true}).fill('Foundation test stage');
       await page.getByLabel('Amount (LKR)',{exact:true}).fill('60000');
       await page.getByLabel('Payment due date',{exact:true}).fill('2030-01-01');

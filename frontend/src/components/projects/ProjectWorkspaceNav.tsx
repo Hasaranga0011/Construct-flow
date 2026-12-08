@@ -11,7 +11,7 @@ export function ProjectWorkspaceNav({ projectId }: { projectId: string }) {
   const base = `/${portal}/projects/${projectId}`;
   const links = [
     ['Overview', base], ['BOQ', `${base}/boq`], ['Milestones', `${base}/milestones`], ['Site reports', `${base}/reports`], ['Issues', `${base}/issues`],
-    ['Expenses', `${base}/expenses`], ['Payments & variations', `${base}/commercial`], ['Documents', `${base}/documents`],
+    ['Expenses', `${base}/expenses`], ['Client payments', `${base}/commercial`], ['Documents', `${base}/documents`],
     ['Materials', `/${portal}/materials?project=${projectId}`], ['Orders', `/${portal}/materials/orders?project_id=${projectId}`],
     ['Payroll', portal === 'admin' ? `/admin/payroll/generate?project=${projectId}` : `/pm/payroll?project=${projectId}`],
   ];

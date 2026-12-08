@@ -81,16 +81,21 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const contract = Number(summary?.contract_value || 0);
   const remaining = summary?.not_yet_scheduled ?? null;
   const stages = data.stages || [];
+  // Name the payer in every label: staff see what the client owes and has paid; the client sees their own account.
+  const isClient = role === 'client';
+  const label = isClient
+    ? { account: 'Your contract account', received: 'You have paid', outstanding: 'Still to pay', schedule: 'Your payment schedule', scheduleNote: 'What you pay at each stage, and the payments the project manager has confirmed.' }
+    : { account: 'Client contract account', received: 'Received from client', outstanding: 'Due from client', schedule: 'Client payment schedule', scheduleNote: 'Amounts the client pays at each stage, and client payments confirmed as received.' };
   return <View>
     <InlineNotice message={message} tone="success" />
     {!mode && <InlineNotice message={error || resource.error || ''} />}
     {summary && <Card>
-      <Text className="text-xl font-bold text-brand-text dark:text-white mb-3">Contract account</Text>
+      <Text className="text-xl font-bold text-brand-text dark:text-white mb-3">{label.account}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {[
           { label: 'Contract value', value: summary.contract_value, note: summary.approved_variations ? `incl. ${formatMoney(summary.approved_variations)} approved variations` : '' },
-          { label: 'Received', value: summary.received, tone: 'text-green-700' },
-          { label: 'Outstanding', value: summary.outstanding },
+          { label: label.received, value: summary.received, tone: 'text-green-700' },
+          { label: label.outstanding, value: summary.outstanding },
           ...(summary.overdue > 0 ? [{ label: 'Overdue', value: summary.overdue, tone: 'text-red-700' }] : []),
           ...(manager && remaining !== null ? [{ label: 'Not yet scheduled', value: remaining, tone: remaining < 0 ? 'text-red-700' : 'text-slate-700' }] : []),
         ].map(item => <View key={item.label} style={{ flexGrow: 1, flexBasis: 150, minWidth: 0 }} className="rounded-xl border border-slate-100 dark:border-slate-800 p-3">
@@ -102,14 +107,14 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
     </Card>}
     <Card>
       <View className="flex-row flex-wrap items-center justify-between gap-3 mb-4">
-        <View className="flex-1 min-w-0"><Text className="text-xl font-bold text-brand-text dark:text-white">Payment schedule</Text><Text className="text-sm text-slate-500 mt-1">Scheduled amounts and verified payments for this project.</Text></View>
-        {manager && <Button label="Add payment" size="compact" onPress={() => open('payment')} />}
+        <View className="flex-1 min-w-0"><Text className="text-xl font-bold text-brand-text dark:text-white">{label.schedule}</Text><Text className="text-sm text-slate-500 mt-1">{label.scheduleNote}</Text></View>
+        {manager && <Button label="Add client payment" size="compact" onPress={() => open('payment')} />}
       </View>
-      {!data.payments.length ? <EmptyState title="No payments scheduled" message={manager ? 'Add the client’s agreed payment stages and due dates.' : 'Your project manager will add the agreed payment stages here.'} icon="wallet-outline" /> : data.payments.map(row => <View key={row.id} className="py-4 border-b border-slate-100 dark:border-slate-800">
+      {!data.payments.length ? <EmptyState title="No client payments scheduled" message={manager ? 'Add the client’s agreed payment stages and due dates.' : 'Your project manager will add the agreed payment stages here.'} icon="wallet-outline" /> : data.payments.map(row => <View key={row.id} className="py-4 border-b border-slate-100 dark:border-slate-800">
         <View className="flex-row flex-wrap items-start justify-between gap-3"><View className="flex-1 min-w-0"><Text className="font-semibold text-brand-text dark:text-white">{row.description}</Text><Text className="text-sm text-slate-500 mt-1">Due {row.due_date || 'Not scheduled'}</Text>{row.stage_title ? <Text className="text-sm text-slate-500 mt-1">Stage: {row.stage_title}{row.stage_progress !== null && row.stage_progress !== undefined ? ` · ${row.stage_progress}% complete` : ''}</Text> : null}</View><StatusBadge status={row.status} /></View>
         <Text className="font-bold text-lg text-brand-text dark:text-white mt-3">{formatMoney(Number(row.amount))}</Text>
         {row.status === 'Paid' && <Text className="text-sm text-green-800 mt-2">Payment verified{row.paid_at ? ` · ${row.paid_at.slice(0, 10)}` : ''}</Text>}
-        {manager && ['Pending', 'Overdue'].includes(row.status) && <View className="mt-3 self-start"><Button label="Verify payment" variant="secondary" size="compact" onPress={() => { setSelected(row); setEvidence(''); setError(''); setMode('verify'); }} /></View>}
+        {manager && ['Pending', 'Overdue'].includes(row.status) && <View className="mt-3 self-start"><Button label="Confirm client payment received" variant="secondary" size="compact" onPress={() => { setSelected(row); setEvidence(''); setError(''); setMode('verify'); }} /></View>}
       </View>)}
     </Card>
     <Card>
@@ -121,7 +126,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
       </View>)}
       <View className="mt-4 self-start"><Button label="Refresh records" variant="ghost" onPress={resource.retry} disabled={resource.loading} /></View>
     </Card>
-    <FormModal visible={!!mode} title={mode === 'verify' ? 'Verify client payment' : mode === 'payment' ? 'Add payment stage' : 'Add variation'} onClose={() => setMode(null)} onSubmit={() => void save()} submitLabel={mode === 'verify' ? 'Confirm payment received' : mode === 'payment' ? 'Save payment stage' : 'Submit for client approval'} busy={busy} size="lg">
+    <FormModal visible={!!mode} title={mode === 'verify' ? 'Verify client payment' : mode === 'payment' ? 'Add client payment stage' : 'Add variation'} onClose={() => setMode(null)} onSubmit={() => void save()} submitLabel={mode === 'verify' ? 'Confirm payment received' : mode === 'payment' ? 'Save payment stage' : 'Submit for client approval'} busy={busy} size="lg">
       <InlineNotice message={error} />
       {mode === 'payment' && <View className="gap-2 my-3">
         <Text className="font-semibold text-brand-text dark:text-white">Linked stage (optional)</Text>

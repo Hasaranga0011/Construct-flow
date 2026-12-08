@@ -22,7 +22,7 @@ const PAGES: Record<string, string> = {
   'projects/:id/milestones/:id': 'Milestone Details', 'project/milestones': 'Project Milestones',
   'project/milestones/:id': 'Milestone Details', 'project/:id/reports': 'Site Reports',
   'projects/:id/reports': 'Site Reports', 'projects/:id/issues': 'Project Issues',
-  'projects/:id/documents': 'Project Documents', 'projects/:id/commercial': 'Payments & Variations',
+  'projects/:id/documents': 'Project Documents', 'projects/:id/commercial': 'Client Payments & Variations',
   'projects/:id/expenses': 'Project Expenses', 'projects/:id/expenses/create': 'New Expense',
   'project/map': 'Project Map', 'project/estimates': 'Project Estimates',
   materials: 'Materials', 'materials/create': 'New Material', 'materials/:id': 'Material Details',
