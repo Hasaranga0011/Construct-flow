@@ -20,6 +20,7 @@ import { formatMoney } from '../../utils/format';
 import { downloadBoqTemplateXlsx } from '../../utils/boqDownload';
 import { getFreshAccessToken } from '../../services/api';
 import { BoqEditor } from '@/components/projects/BoqEditor';
+import { BoqChecksPanel, boqNeedsConfirmation } from '@/components/projects/BoqChecksPanel';
 import { notify } from '@/utils/notify';
 import { MAX_DURATION_DAYS, EditableMilestone, recalculateScheduleFromStart, seedMilestonesFromBoq, isValidYMD, addDaysToYMD, getTodayYMD } from '../../utils/boqSchedule';
 
@@ -61,7 +62,11 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
   const [boqFileName, setBoqFileName] = useState<string>('');
   const [parsingBoq, setParsingBoq] = useState<boolean>(false);
   const [showBoqDetails, setShowBoqDetails] = useState<boolean>(false);
-  const [boqSqft, setBoqSqft] = useState<string>('2000');
+  // The reviewer ticks that an uploaded BOQ matches the signed contract copy before the project is created.
+  const [boqConfirmed, setBoqConfirmed] = useState(false);
+  // Floor area and floors are entered for each project; no assumed default is used for the comparison.
+  const [boqSqft, setBoqSqft] = useState<string>('');
+  const [boqFloors, setBoqFloors] = useState<string>('');
   const [comparingAi, setComparingAi] = useState<boolean>(false);
   const [aiComparison, setAiComparison] = useState<any>(null);
 
@@ -274,6 +279,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       }
 
       setBoqData(data);
+      setBoqConfirmed(false);
       setBoqFileName(filename);
       if (data.total_budget) {
         setTotalBudget(String(data.total_budget));
@@ -354,6 +360,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
   const handleClearBoq = () => {
     setBoqData(null);
+    setBoqConfirmed(false);
     setBoqFileName('');
     setShowBoqDetails(false);
     setAiComparison(null);
@@ -373,6 +380,16 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       toast.error('Upload a BOQ or enter a budget first to compare with AI Estimator.');
       return;
     }
+    const area = Number(boqSqft);
+    const floors = Number(boqFloors);
+    if (!(area > 50)) {
+      toast.error('Enter the floor area of this building in square feet (from the drawings).');
+      return;
+    }
+    if (!Number.isInteger(floors) || floors < 1 || floors > 100) {
+      toast.error('Enter the number of floors (1 for a single-storey house).');
+      return;
+    }
     setComparingAi(true);
     try {
       const token = (await supabase.auth.getSession()).data.session?.access_token;
@@ -384,8 +401,8 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
         },
         body: JSON.stringify({
           boq_total: Number(total),
-          square_footage: Number(boqSqft) > 0 ? Number(boqSqft) : 2000,
-          num_floors: 1,
+          square_footage: area,
+          num_floors: floors,
           district: location || 'Colombo',
         }),
       });
@@ -411,6 +428,10 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
     if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
       showError('Dates must be in YYYY-MM-DD format');
+      return;
+    }
+    if (boqNeedsConfirmation(boqData, boqConfirmed)) {
+      showError('Review the BOQ check and tick "I have checked this BOQ" before creating the project.');
       return;
     }
 
@@ -563,6 +584,9 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       setSelectedSuppliers([]);
       setSelectedAdmins([]);
       setBoqData(null);
+      setBoqConfirmed(false);
+      setBoqSqft('');
+      setBoqFloors('');
       setBoqFileName('');
       setShowBoqDetails(false);
 
@@ -821,17 +845,32 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                         </Text>
                       </View>
 
+                      <BoqChecksPanel boq={boqData} confirmed={boqConfirmed} onConfirmedChange={setBoqConfirmed} />
+
                       {/* AI Estimator BOQ Verification */}
                       <View className="mt-2.5 pt-2 border-t border-gray-100">
-                        <View className="flex-row items-center justify-between gap-2">
-                          <View className="flex-row items-center flex-1">
-                            <Text className="text-[10px] text-gray-500 mr-1.5">Area (sq.ft):</Text>
+                        <Text className="text-[10px] text-gray-500 mb-1.5">Compare the BOQ total with the AI estimate for this building (from the drawings):</Text>
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <View className="flex-row items-center">
+                            <Text className="text-[10px] text-gray-500 mr-1.5">Floor area (sq.ft) *</Text>
                             <TextInput
-                              className="border border-gray-200 rounded-md px-2 py-1 text-[11px] text-gray-800 bg-gray-50 w-20"
+                              className="border border-gray-200 rounded-md px-2 py-1 text-[11px] text-gray-800 bg-gray-50 w-24"
                               keyboardType="numeric"
                               value={boqSqft}
-                              onChangeText={setBoqSqft}
-                              placeholder="2000"
+                              onChangeText={value => { setBoqSqft(value.replace(/[^0-9.]/g, '')); setAiComparison(null); }}
+                              placeholder="e.g. 1400"
+                              accessibilityLabel="Floor area in square feet"
+                            />
+                          </View>
+                          <View className="flex-row items-center">
+                            <Text className="text-[10px] text-gray-500 mr-1.5">Floors *</Text>
+                            <TextInput
+                              className="border border-gray-200 rounded-md px-2 py-1 text-[11px] text-gray-800 bg-gray-50 w-12"
+                              keyboardType="numeric"
+                              value={boqFloors}
+                              onChangeText={value => { setBoqFloors(value.replace(/[^0-9]/g, '')); setAiComparison(null); }}
+                              placeholder="1"
+                              accessibilityLabel="Number of floors"
                             />
                           </View>
                           <Pressable
@@ -873,6 +912,11 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                               </Text>
                             </View>
                             <Text className="text-[10px] text-gray-700">{aiComparison.message}</Text>
+                            {aiComparison.square_footage_used ? (
+                              <Text className="text-[9px] text-gray-500 mt-1">
+                                Based on {Number(aiComparison.square_footage_used).toLocaleString('en-LK')} sq.ft, {aiComparison.num_floors_used} floor(s), {aiComparison.district_used} district, {aiComparison.project_type_used}, {aiComparison.quality_tier_used} quality.
+                              </Text>
+                            ) : null}
                           </View>
                         )}
                       </View>
@@ -897,7 +941,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                               </Text>
                               {boqData.rate_warnings.slice(0, 3).map((w: any, idx: number) => (
                                 <Text key={idx} className="text-[9px] text-amber-700">
-                                  • {w.description}: Rs. {w.boq_rate} (CIDA bench: Rs. {w.benchmark_rate})
+                                  • {w.item || w.description}: Rs. {w.boq_rate} (CIDA bench: Rs. {w.benchmark_rate})
                                 </Text>
                               ))}
                             </View>

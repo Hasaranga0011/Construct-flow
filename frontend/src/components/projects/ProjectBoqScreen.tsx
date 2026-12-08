@@ -10,6 +10,7 @@ import { TopNav } from '@/components/common/TopNav';
 import { Button, Card, EmptyState, ErrorState, FormField, FormModal, Select, InlineNotice, LoadingState } from '@/components/ui';
 import { ProjectWorkspaceNav } from './ProjectWorkspaceNav';
 import { BoqEditor } from './BoqEditor';
+import { BoqChecksPanel, boqNeedsConfirmation } from './BoqChecksPanel';
 import { formatCurrencyExact as formatMoney } from '@/utils/format';
 
 export default function ProjectBoqScreen() {
@@ -25,6 +26,7 @@ export default function ProjectBoqScreen() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [boqConfirmed, setBoqConfirmed] = useState(false);
   const [query, setQuery] = useState('');
   const [allocating, setAllocating] = useState(false);
   const [recordKey, setRecordKey] = useState('');
@@ -49,13 +51,14 @@ export default function ProjectBoqScreen() {
       else body.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType || 'text/csv' } as any);
       const parsed = await api.postFormData('/projects/parse-boq', body);
       setDraft({ ...parsed, labour_overrides: resource.data?.boq_data?.labour_overrides || [] }); setBaseRevision(resource.data?.revision || 0);
-      setReason(''); setMessage('BOQ parsed. Review the editable items and save a revision to apply it.');
+      setReason(''); setBoqConfirmed(false); setMessage('BOQ parsed. Review the BOQ check and the editable items, then save a revision to apply it.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to read the BOQ file.'); }
     finally { setBusy(false); }
   };
   const save = async () => {
     if (!draft || busy) return;
     if (reason.trim().length < 5) { setError('Explain why the BOQ is changing.'); return; }
+    if (boqNeedsConfirmation(draft, boqConfirmed)) { setError('Review the BOQ check and tick "I have checked this BOQ" before saving.'); return; }
     setBusy(true); setError('');
     try { await api.put(`/boq/${projectId}`, { boq_data: draft, expected_revision: baseRevision, reason: reason.trim() }); setDraft(null); setReason(''); setMessage('BOQ revision saved. Existing stock, payments and progress were preserved.'); resource.retry(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to save BOQ.'); }
@@ -73,8 +76,8 @@ export default function ProjectBoqScreen() {
         {manager && !draft && <View className="mt-4"><Button label="Upload BOQ for review" variant="secondary" loading={busy} onPress={() => void importBoq()} /></View>}
         <Text className="text-lg font-bold text-brand-text dark:text-white mt-4">BOQ baseline: {formatMoney(Number((draft || data?.boq_data)?.total_budget || 0))}</Text>
         <Text className="text-sm text-slate-500 mt-2">Current project budget: {formatMoney(Number(data?.project_budget || 0))}. Approved variations and existing budget adjustments are preserved when the baseline changes.</Text>
-        {manager && !draft && <View className="mt-4"><Button disabled={!!data?.requires_reupload} label={data?.boq_data ? 'Edit BOQ baseline' : 'Create BOQ baseline'} onPress={() => { setDraft(JSON.parse(JSON.stringify(data?.boq_data || { items: [], materials: [], labour_rates: [], milestones: [] }))); setBaseRevision(data?.revision || 0); setError(''); setMessage(''); }} /></View>}
-        {draft && <><BoqEditor value={draft} onChange={setDraft} workers={data?.workers || []} /><FormField label="Reason for revision" value={reason} onChangeText={setReason} multiline maxLength={2000} /><View className="flex-row flex-wrap gap-3"><Button label="Save BOQ revision" loading={busy} onPress={() => void save()} /><Button label="Cancel changes" variant="secondary" disabled={busy} onPress={() => setDraft(null)} /></View></>}
+        {manager && !draft && <View className="mt-4"><Button disabled={!!data?.requires_reupload} label={data?.boq_data ? 'Edit BOQ baseline' : 'Create BOQ baseline'} onPress={() => { const copy = JSON.parse(JSON.stringify(data?.boq_data || { items: [], materials: [], labour_rates: [], milestones: [] })); delete copy.checks; setDraft(copy); setBaseRevision(data?.revision || 0); setError(''); setMessage(''); }} /></View>}
+        {draft && <><BoqChecksPanel boq={draft} confirmed={boqConfirmed} onConfirmedChange={setBoqConfirmed} /><BoqEditor value={draft} onChange={setDraft} workers={data?.workers || []} /><FormField label="Reason for revision" value={reason} onChangeText={setReason} multiline maxLength={2000} /><View className="flex-row flex-wrap gap-3"><Button label="Save BOQ revision" loading={busy} onPress={() => void save()} /><Button label="Cancel changes" variant="secondary" disabled={busy} onPress={() => setDraft(null)} /></View></>}
       </Card>
       <Card><Text className="font-bold text-brand-text dark:text-white">Reconciliation</Text><Text className="text-sm text-slate-500 mt-2">Unallocated orders: {data?.unallocated_orders || 0} · Unallocated expenses: {data?.unallocated_expenses || 0}</Text><Text className="text-sm text-slate-500 mt-2">Paid payroll: {formatMoney(Number(data?.payroll_paid || 0))}. Payroll uses project BOQ daily trade rates when a worker trade matches; otherwise the worker’s agreed daily rate applies.</Text>{manager && !!data?.unallocated_records?.length && <View className="mt-4"><Button label="Link existing record" variant="secondary" onPress={() => { setAllocating(true); setRecordKey(''); setLineId(''); setError(''); }} /></View>}</Card>
       <FormField label="Search planned items" value={query} onChangeText={setQuery} />

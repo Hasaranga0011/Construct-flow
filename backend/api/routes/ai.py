@@ -835,8 +835,9 @@ def import_price_indices_endpoint(
 
 class CompareBOQRequest(BaseModel):
     boq_total: float = Field(..., ge=0)
-    square_footage: float = Field(2000.0, gt=50)
-    num_floors: int = Field(1, ge=1, le=100)
+    # No defaults: a comparison is only meaningful for the project's own floor area and floors.
+    square_footage: float = Field(..., gt=50)
+    num_floors: int = Field(..., ge=1, le=100)
     district: Optional[str] = "Colombo"
     project_type: str = "Residential House"
     quality_tier: str = "Standard"
@@ -898,6 +899,10 @@ def compare_boq_with_ai(
         "message": message,
         "recommendation": message,
         "district_used": matched_district,
+        "square_footage_used": payload.square_footage,
+        "num_floors_used": payload.num_floors,
+        "project_type_used": payload.project_type,
+        "quality_tier_used": payload.quality_tier,
     }
 
 

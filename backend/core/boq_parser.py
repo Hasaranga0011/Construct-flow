@@ -202,6 +202,10 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     extracted_materials_map: Dict[str, Dict[str, Any]] = {}
     rate_warnings: List[Dict[str, Any]] = []
     current_phase: Optional[str] = None
+    # Arithmetic check (as a quantity surveyor does before accepting a BOQ).
+    arithmetic_issues: List[Dict[str, Any]] = []
+    zero_amount_items: List[str] = []
+    declared_totals: List[float] = []
 
     for _, row in df.iterrows():
         raw_first = str(row.get(id_col, "")).strip() if id_col and pd.notna(row.get(id_col)) else ""
@@ -221,15 +225,30 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             current_phase = re.sub(r"^(PHASE|STAGE|SECTION|MILESTONE)\s*\d*\s*[—\-:]*\s*", "", banner_candidate, flags=re.IGNORECASE).strip() or banner_candidate
             continue
 
-        if not desc or desc.lower() in ("nan", "none", "total", "grand total", "subtotal"):
-            continue
         # Skip summary rows such as "TOTAL PROJECT COST (LKR)" so they are not counted twice.
-        if re.match(r"^(grand\s*)?(sub)?total\b", desc.lower()) or re.match(r"^(grand\s*)?(sub)?total\b", raw_first.lower()):
+        total_label = next((t for t in (desc.lower(), raw_first.lower()) if re.match(r"^(grand\s*)?(sub[\s-]*)?total\b", t)), None)
+        if total_label is not None:
+            # Remember the file's own grand total (not stage subtotals) to compare with the sum of its rows.
+            if amt_val > 0 and not total_label.startswith("sub"):
+                declared_totals.append(amt_val)
+            continue
+        if not desc or desc.lower() in ("nan", "none"):
             continue
 
         qty = qty_val
         rate = rate_val
         amount = amt_val
+        if qty > 0 and rate > 0 and amount > 0:
+            expected = qty * rate
+            if abs(expected - amount) > max(1.0, amount * 0.01):
+                arithmetic_issues.append({
+                    "item": desc,
+                    "quantity": qty,
+                    "rate": rate,
+                    "amount": amount,
+                    "expected_amount": round(expected, 2),
+                    "difference": round(amount - expected, 2),
+                })
 
         # Auto compute amount if missing
         if amount <= 0.0 and qty > 0.0 and rate > 0.0:
@@ -243,6 +262,9 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
         explicit_stage = str(row.get(stage_col, "")).strip() if stage_col and pd.notna(row.get(stage_col)) else None
         if current_phase and (stage_is_category or not explicit_stage or explicit_stage.lower() in ("nan", "none", "")):
             explicit_stage = current_phase
+
+        if amount <= 0:
+            zero_amount_items.append(desc)
 
         stage = classify_stage(desc, explicit_stage)
         duration_days = int(_clean_float(row.get(duration_col))) if duration_col else 0
@@ -329,8 +351,24 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     deduction = min(len(severe_underestimates) * 10, 40)
     feasibility_score = max(50, 100 - deduction)
 
+    declared_total = max(declared_totals) if declared_totals else None
+    total_difference = round(total_budget - declared_total, 2) if declared_total is not None else None
+    total_matches = declared_total is None or abs(total_difference) <= max(1.0, declared_total * 0.001)
+    checks = {
+        "arithmetic_issues": arithmetic_issues[:50],
+        "arithmetic_issue_count": len(arithmetic_issues),
+        "zero_amount_items": zero_amount_items[:50],
+        "zero_amount_count": len(zero_amount_items),
+        "declared_total": round(declared_total, 2) if declared_total is not None else None,
+        "computed_total": round(total_budget, 2),
+        "total_difference": total_difference,
+        "total_matches": total_matches,
+        "passed": not arithmetic_issues and not zero_amount_items and total_matches,
+    }
+
     return {
         "total_budget": round(total_budget, 2),
+        "checks": checks,
         "items_count": len(items),
         "items": items,  # Persist every line; the UI limits its own visible preview.
         "stage_budgets": {k: round(v, 2) for k, v in stage_budgets.items()},
