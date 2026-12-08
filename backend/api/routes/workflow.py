@@ -112,9 +112,29 @@ def create_commercial_record(project_id: str, payload: CommercialCreate, current
         raise HTTPException(422, "Complete the description, amount and required date or title")
     if payload.kind == "payment" and payload.due_date < datetime.now(ZoneInfo("Asia/Colombo")).date():
         raise HTTPException(422, "Payment due date cannot be in the past")
-    return transition(client_for_token(current_user["token"]), "create_project_commercial_record", {
+    client = client_for_token(current_user["token"])
+    if payload.kind == "payment":
+        # Client payment stages together may not exceed the contract value (100%).
+        left = unscheduled_contract(client, project_id)
+        if left is not None and payload.amount > left + 1:
+            raise HTTPException(422, f"This payment is more than the contract value still unscheduled (Rs. {max(left, 0):,.2f}). Client payment stages cannot add up to more than 100% of the contract.")
+    return transition(client, "create_project_commercial_record", {
         "p_project_id": project_id, "p_kind": payload.kind, "p_data": payload.model_dump(mode="json", exclude_none=True),
     })
+
+
+def unscheduled_contract(client, project_id):
+    """Contract value not yet given to a client payment stage (waived stages do not count); None if no contract value."""
+    try:
+        project = (client.table("projects").select("total_budget").eq("id", project_id).limit(1).execute().data or [{}])[0]
+        payments = client.table("client_payment_schedule").select("amount,status").eq("project_id", project_id).limit(1000).execute().data or []
+    except Exception as exc:
+        raise HTTPException(503, "Unable to check the contract value") from exc
+    contract = project.get("total_budget")
+    if contract in (None, ""):
+        return None
+    scheduled = sum(float(r.get("amount") or 0) for r in payments if r.get("status") != "Waived")
+    return round(float(contract) - scheduled, 2)
 
 
 class ProjectDocument(BaseModel):

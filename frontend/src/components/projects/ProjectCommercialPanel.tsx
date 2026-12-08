@@ -30,6 +30,8 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const { width: screenWidth } = useWindowDimensions();
   const wide = screenWidth >= 768;
   const [amount, setAmount] = useState('');
+  // Client payments are agreed as a share of the contract; the PM can type either the % or the amount.
+  const [percent, setPercent] = useState('');
   const [date, setDate] = useState('');
   const [evidence, setEvidence] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,7 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
   const [stageId, setStageId] = useState('');
   const open = (kind: 'payment' | 'variation') => {
     setBoqItemId(''); setStageId('');
-    setMode(kind); setTitle(''); setDescription(''); setAmount(''); setDate(''); setError(''); setMessage('');
+    setMode(kind); setTitle(''); setDescription(''); setAmount(''); setPercent(''); setDate(''); setError(''); setMessage('');
   };
   // Errors also pop up, so they are seen even when the form is scrolled down.
   const fail = (msg: string) => { setError(msg); notify(mode === 'verify' ? 'Could not verify payment' : 'Check the form', msg); };
@@ -54,6 +56,11 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
       if (!amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0) missing.push('an amount above zero');
       if (mode === 'payment' && !validReportDate(date)) missing.push('payment due date');
       if (missing.length) { fail(`Please enter: ${missing.join(', ')}.`); return; }
+      const left = resource.data?.summary?.not_yet_scheduled;
+      if (mode === 'payment' && left !== null && left !== undefined && Number(amount) > Number(left) + 1) {
+        fail(`This payment is more than the contract value still unscheduled (${formatMoney(Math.max(Number(left), 0))}). Client payment stages cannot add up to more than 100% of the contract.`);
+        return;
+      }
     }
     setBusy(true); setError('');
     try {
@@ -133,9 +140,23 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
         <Select value={stageId} placeholder="No stage (advance or retention)" options={[{ value: '', label: 'No stage (advance or retention)' }, ...stages.map(st => ({ value: st.id, label: `${st.title}${st.completion_percentage !== null && st.completion_percentage !== undefined ? ` · ${st.completion_percentage}% complete` : ''}` }))]}
           onValueChange={id => { setStageId(id); const st = stages.find(x => x.id === id); if (st && !description.trim()) setDescription(`${st.title} completion payment`); }} />
         <Text className="text-xs text-slate-500">Link the payment to the stage that must be finished before the client pays. Leave empty for an advance or retention payment.</Text>
-        {contract > 0 && <View className="flex-row flex-wrap items-center gap-2 mt-1">
-          <Text className="text-xs text-slate-600">Share of contract ({formatMoney(contract)}):</Text>
-          {[10, 20, 30].map(pct => <Button key={pct} label={`${pct}%`} size="compact" variant="ghost" onPress={() => { setAmount(String(Math.round(contract * pct) / 100)); if (!description.trim() && !stageId) setDescription(`Advance payment (${pct}%)`); }} />)}
+        {contract > 0 && <View className="mt-2" style={{ maxWidth: 360 }}>
+          <FormField
+            label={`Share of contract (%) of ${formatMoney(contract)}`}
+            accessibilityLabel="Share of contract in percent"
+            value={percent}
+            keyboardType="decimal-pad"
+            placeholder="e.g. 15"
+            onChangeText={text => {
+              const clean = text.replace(/[^0-9.]/g, '');
+              setPercent(clean);
+              const pct = Number(clean);
+              if (clean && Number.isFinite(pct) && pct > 0) {
+                setAmount(String(Math.round(contract * pct) / 100));
+                if (!description.trim() && !stageId) setDescription(`Advance payment (${clean}%)`);
+              }
+            }}
+          />
         </View>}
         {remaining !== null && <Text className={`text-xs ${remaining <= 0 ? 'text-red-700' : 'text-slate-500'}`}>Not yet scheduled: {formatMoney(remaining)}</Text>}
       </View>}
@@ -146,8 +167,8 @@ export function ProjectCommercialPanel({ projectId }: { projectId: string }) {
         {/* Amount and due date side by side on wide screens, stacked on phones. */}
         <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 16 : 0, alignItems: 'flex-start' }}>
           <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}>
-            <FormField label="Amount (LKR)" value={groupMoneyInput(amount)} onChangeText={t => setAmount(cleanMoneyInput(t))} keyboardType="decimal-pad" placeholder="0.00" />
-            {Number(amount) > 0 && <Text className="text-xs text-slate-500 -mt-2 mb-4">{formatMoney(Number(amount))}</Text>}
+            <FormField label="Amount (LKR)" value={groupMoneyInput(amount)} onChangeText={t => { const clean = cleanMoneyInput(t); setAmount(clean); if (mode === 'payment' && contract > 0) setPercent(Number(clean) > 0 ? String(Math.round((Number(clean) / contract) * 10000) / 100) : ''); }} keyboardType="decimal-pad" placeholder="0.00" />
+            {Number(amount) > 0 && <Text className={`text-xs -mt-2 mb-4 ${mode === 'payment' && remaining !== null && Number(amount) > remaining + 1 ? 'text-red-700' : 'text-slate-500'}`}>{formatMoney(Number(amount))}{mode === 'payment' && remaining !== null && Number(amount) > remaining + 1 ? ` · more than the ${formatMoney(Math.max(remaining, 0))} still unscheduled` : ''}</Text>}
           </View>
           {mode === 'payment' && <View className="mb-4" style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}><Text className="font-semibold text-sm text-slate-700 dark:text-slate-200 mb-2">Payment due date</Text><DateField label="Payment due date" value={date} onChange={setDate} /></View>}
         </View>

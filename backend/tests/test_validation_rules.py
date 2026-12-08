@@ -96,6 +96,7 @@ def test_payment_due_date_cannot_be_in_the_past(monkeypatch):
     called = []
     monkeypatch.setattr(workflow, "client_for_token", lambda _: None)
     monkeypatch.setattr(workflow, "transition", lambda *a: called.append(a) or {"id": "x"})
+    monkeypatch.setattr(workflow, "unscheduled_contract", lambda *_: None)
     past = workflow.CommercialCreate(kind="payment", description="First stage payment", amount=100000, due_date=TODAY - timedelta(days=1))
     with pytest.raises(HTTPException) as error:
         workflow.create_commercial_record("p1", past, USER)
