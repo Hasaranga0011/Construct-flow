@@ -22,7 +22,7 @@ export type NavItem = {
 // Modified for Expo Go mobile and desktop web slidable compatibility
 export const MobileSidebar = ({ navItems, basePath = '' }: { navItems: NavItem[], basePath?: string }) => {
   const pathname = usePathname();
-  const { user, role } = useAuth();
+  const { user, role, fullName } = useAuth();
   const router = useRouter();
   const { isDark } = useTheme();
   const { isOpen, setIsOpen } = useSidebar();
@@ -317,14 +317,14 @@ export const MobileSidebar = ({ navItems, basePath = '' }: { navItems: NavItem[]
                 className={`w-9 h-9 rounded-full items-center justify-center ${
                   isDark ? 'bg-gray-800' : 'bg-gray-200'
                 }`}
-                {...(Platform.OS === 'web' ? { title: user?.user_metadata?.full_name || user?.email || 'User' } : {})}
+                {...(Platform.OS === 'web' ? { title: (fullName || user?.user_metadata?.full_name) || user?.email || 'User' } : {})}
               >
                 <Text
                   style={{ flexShrink: 1, minWidth: 0 }}
                   maxFontSizeMultiplier={1.3}
                   className={`text-xs font-bold ${isDark ? 'text-white' : 'text-brand-text'}`}
                 >
-                  {getInitials(user?.user_metadata?.full_name || user?.email)}
+                  {getInitials((fullName || user?.user_metadata?.full_name) || user?.email)}
                 </Text>
               </View>
               <Pressable
@@ -350,7 +350,7 @@ export const MobileSidebar = ({ navItems, basePath = '' }: { navItems: NavItem[]
                     maxFontSizeMultiplier={1.3}
                     className={`text-xs font-bold ${isMobile || isDark ? 'text-white' : 'text-brand-text'}`}
                   >
-                    {getInitials(user?.user_metadata?.full_name || user?.email)}
+                    {getInitials((fullName || user?.user_metadata?.full_name) || user?.email)}
                   </Text>
                 </View>
                 <View className="flex-1 pr-2">
@@ -360,7 +360,7 @@ export const MobileSidebar = ({ navItems, basePath = '' }: { navItems: NavItem[]
                     className={`text-sm font-semibold truncate ${isMobile || isDark ? 'text-white' : 'text-brand-text'}`}
                     numberOfLines={1}
                   >
-                    {user?.user_metadata?.full_name || user?.email || 'User'}
+                    {(fullName || user?.user_metadata?.full_name) || user?.email || 'User'}
                   </Text>
                   <Text
                     style={{ flexShrink: 1, minWidth: 0 }}
