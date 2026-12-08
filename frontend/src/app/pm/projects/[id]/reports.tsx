@@ -9,6 +9,11 @@ import { ModalViewport } from '@/components/common/ModalViewport';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
+import { useAuth } from '@/context/AuthContext';
+import { todayKey } from '@/services/workerData';
+import { ReportAmendModal } from '@/components/reports/ReportAmendModal';
+import { ReportAmendmentHistory } from '@/components/reports/ReportAmendmentHistory';
+import { canAmendReport, type Amendment } from '@/utils/reportAmend';
 
 type MaterialUsed = {
   name: string;
@@ -28,6 +33,8 @@ type SiteReport = {
   photos: string[] | null;
   created_at: string;
   site_manager?: { full_name: string; avatar_url: string | null };
+  site_manager_id?: string | null;
+  amendments?: Amendment[] | null;
 };
 
 const hasRealBlocker = (text?: string | null) => {
@@ -43,6 +50,8 @@ export default function PMProjectSiteReports() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'blockers' | 'photos'>('all');
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+  const { user, role } = useAuth();
+  const [amendTarget, setAmendTarget] = useState<SiteReport | null>(null);
 
   const loadData = useCallback(async () => {
     if (!projectId) return;
@@ -216,6 +225,12 @@ export default function PMProjectSiteReports() {
                         {blockerFlag ? 'Blocker Reported' : 'On Track'}
                       </Text>
                     </View>
+                    {canAmendReport(role, user?.id, report, todayKey()) && (
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Correct report for ${report.date}`} onPress={() => setAmendTarget(report)} style={{ minHeight: 36 }} className="flex-row items-center border border-gray-200 px-3 py-1.5 rounded-lg">
+                        <Ionicons name="create-outline" size={14} color="#374151" />
+                        <Text className="text-xs font-semibold text-gray-700 ml-1">Correct</Text>
+                      </Pressable>
+                    )}
                   </View>
                 </View>
 
@@ -269,11 +284,14 @@ export default function PMProjectSiteReports() {
                     </ScrollView>
                   </View>
                 )}
+                <ReportAmendmentHistory amendments={report.amendments} />
               </View>
             );
           })
         )}
       </ScrollView>
+
+      <ReportAmendModal report={amendTarget} onClose={() => setAmendTarget(null)} onSaved={() => { void loadData(); }} />
 
       <Modal visible={Boolean(previewPhotoUrl)} transparent animationType="fade" onRequestClose={() => setPreviewPhotoUrl(null)}>
         <ModalViewport>

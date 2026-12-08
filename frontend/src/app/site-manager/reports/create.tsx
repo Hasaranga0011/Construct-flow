@@ -17,6 +17,7 @@ import { NoAssignedSites } from '@/components/common/NoAssignedSites';
 import { ModalViewport } from '@/components/common/ModalViewport';
 import { useAssignedSites } from '@/hooks/useAssignedSites';
 import { useAuth } from '@/context/AuthContext';
+import { reportSubmitWarnings } from '@/utils/reportAmend';
 
 type Project = { id: string; name: string; siteId: string };
 type MaterialUsedItem = { name: string; qty: number; unit: string; material_id?: string };
@@ -229,7 +230,17 @@ export default function CreateSiteReportPage() {
     finally { setPhotoUploading(false); }
   };
 
+  // Before submitting, show what is missing or unusual; a submitted report can only be corrected with a reason.
+  const [confirmWarnings, setConfirmWarnings] = useState<string[]>([]);
+  const requestSubmit = () => {
+    if (loading || photoUploading || !validate()) return;
+    const warnings = reportSubmitWarnings({ progressChanges: milestoneChanges().length, materials: materialsUsed.length, workers: workerCount, attendance: attendanceCount });
+    if (warnings.length) { setConfirmWarnings(warnings); return; }
+    void handleSubmit();
+  };
+
   const handleSubmit = async () => {
+    setConfirmWarnings([]);
     if (loading || photoUploading || !validate()) return;
 
     const selectedProject = projects.find(p => p.id === selectedProjectId);
@@ -542,7 +553,7 @@ export default function CreateSiteReportPage() {
 
             {/* Submit */}
             <Pressable style={{ minHeight: 44, minWidth: 44 }}
-              onPress={handleSubmit}
+              onPress={requestSubmit}
               disabled={loading || photoUploading}
               className={`py-4 rounded-xl items-center ${loading ? 'bg-orange-300' : 'bg-brand-orange'}`}
             >
@@ -556,6 +567,30 @@ export default function CreateSiteReportPage() {
           </View>
         </ScrollView>
       )}
+
+      {/* Check before submitting */}
+      <Modal visible={confirmWarnings.length > 0} transparent animationType="fade" onRequestClose={() => setConfirmWarnings([])}>
+        <ModalViewport>
+          <View className="bg-white rounded-2xl w-full max-w-md p-5">
+            <View className="flex-row items-center mb-3">
+              <Ionicons name="alert-circle-outline" size={22} color="#D97706" />
+              <Text className="text-lg font-bold text-brand-text ml-2">Check before submitting</Text>
+            </View>
+            {confirmWarnings.map(w => (
+              <Text key={w} maxFontSizeMultiplier={1.3} className="text-sm text-gray-700 mb-2">• {w}</Text>
+            ))}
+            <Text maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mb-4">After submitting, the report can only be corrected with a reason, and the change is recorded.</Text>
+            <View className="flex-row gap-3">
+              <Pressable accessibilityRole="button" onPress={() => setConfirmWarnings([])} style={{ minHeight: 44 }} className="flex-1 border border-gray-300 rounded-xl items-center justify-center">
+                <Text className="font-semibold text-gray-700">Go back</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => void handleSubmit()} style={{ minHeight: 44 }} className="flex-1 bg-brand-orange rounded-xl items-center justify-center">
+                <Text className="font-bold text-white">Submit anyway</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ModalViewport>
+      </Modal>
 
       {/* Add Material Used Modal */}
       <Modal visible={matModalOpen} transparent animationType="fade" onRequestClose={() => setMatModalOpen(false)}>

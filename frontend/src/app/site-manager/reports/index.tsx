@@ -11,6 +11,10 @@ import { NoAssignedSites } from '@/components/common/NoAssignedSites';
 import { ModalViewport } from '@/components/common/ModalViewport';
 import { useAssignedSites } from '@/hooks/useAssignedSites';
 import { useAuth } from '@/context/AuthContext';
+import { todayKey } from '@/services/workerData';
+import { ReportAmendModal } from '@/components/reports/ReportAmendModal';
+import { ReportAmendmentHistory } from '@/components/reports/ReportAmendmentHistory';
+import { canAmendReport, type Amendment } from '@/utils/reportAmend';
 
 type MaterialUsed = {
   name: string;
@@ -29,13 +33,16 @@ type SiteReport = {
   blockers: string | null;
   photos: string[] | null;
   created_at: string;
+  site_manager_id?: string | null;
+  amendments?: Amendment[] | null;
 };
 
 type Project = { id: string; name: string };
 
 export default function SiteManagerReportsPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
+  const [amendTarget, setAmendTarget] = useState<SiteReport | null>(null);
   const [loadError, setLoadError] = useState('');
   const { assignedProjectIds, loading: sitesLoading, error: assignmentError, refresh: refreshAssignments } = useAssignedSites(user?.id);
   const [loading, setLoading] = useState(true);
@@ -72,14 +79,17 @@ export default function SiteManagerReportsPage() {
       if (activeProjectId !== activeId) setActiveProjectId(activeId);
 
       if (activeId) {
-        const { data: reportsData, error: reportsDataError } = await supabase
+        const query = (columns: string) => supabase
           .from('site_reports')
-          .select('*')
+          .select(columns)
           .eq('project_id', activeId)
           .eq('site_manager_id', user.id)
           .order('date', { ascending: false });
+        // Correction history comes with the reports; before that database update, reports load without it.
+        let { data: reportsData, error: reportsDataError } = await query('*, amendments:site_report_amendments(id, reason, amended_by_role, amended_at, before_data, after_data, amender:profiles!amended_by(full_name))');
+        if (reportsDataError) ({ data: reportsData, error: reportsDataError } = await query('*'));
       if (reportsDataError) throw reportsDataError;
-        setReports((reportsData || []) as SiteReport[]);
+        setReports((reportsData || []) as unknown as SiteReport[]);
       }
     } catch (error) {
       setLoadError(dataError(error));
@@ -287,6 +297,12 @@ export default function SiteManagerReportsPage() {
                           {report.blockers?.trim() ? 'Blocker' : 'On Track'}
                         </Text>
                       </View>
+                      {canAmendReport(role, user?.id, { ...report, site_manager_id: report.site_manager_id ?? user?.id }, todayKey()) && (
+                        <Pressable accessibilityRole="button" accessibilityLabel={`Correct report for ${report.date}`} onPress={() => setAmendTarget(report)} style={{ minHeight: 36 }} className="flex-row items-center border border-gray-200 px-2.5 py-1 rounded-full">
+                          <Ionicons name="create-outline" size={12} color="#374151" />
+                          <Text className="text-xs font-semibold text-gray-700 ml-1">Correct</Text>
+                        </Pressable>
+                      )}
                     </View>
                   </View>
 
@@ -334,12 +350,15 @@ export default function SiteManagerReportsPage() {
                       </View>
                     </View>
                   )}
+                  <ReportAmendmentHistory amendments={report.amendments} />
                 </View>
               ))
             )}
           </ScrollView>
         </View>
       )}
+
+      <ReportAmendModal report={amendTarget} onClose={() => setAmendTarget(null)} onSaved={() => { void loadData(); }} />
 
       <Modal visible={Boolean(previewPhotoUrl)} transparent animationType="fade" onRequestClose={() => setPreviewPhotoUrl(null)}>
         <ModalViewport>

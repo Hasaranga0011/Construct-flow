@@ -246,14 +246,60 @@ def get_site_reports(project_id: str, current_user: dict = Depends(get_current_u
     elif role != "super_admin":
         raise HTTPException(status_code=403, detail="Access denied")
 
+    base = "*, site_manager:profiles!site_manager_id(full_name, avatar_url)"
+    with_history = base + ", amendments:site_report_amendments(id, reason, amended_by_role, amended_at, before_data, after_data, amender:profiles!amended_by(full_name))"
     try:
-        res = supabase.table("site_reports") \
-            .select("*, site_manager:profiles!site_manager_id(full_name, avatar_url)") \
-            .eq("project_id", project_id) \
-            .order("date", desc=True) \
-            .execute()
+        try:
+            res = supabase.table("site_reports").select(with_history).eq("project_id", project_id).order("date", desc=True).execute()
+        except Exception:
+            # Before the amendments migration is applied, reports load without their correction history.
+            res = supabase.table("site_reports").select(base).eq("project_id", project_id).order("date", desc=True).execute()
         return res.data or []
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+class SiteReportAmend(BaseModel):
+    """Correction of a submitted report's text. Materials and milestone progress are corrected at their source."""
+    work_completed: str = Field(min_length=3, max_length=5000)
+    workers_present_count: Optional[int] = Field(default=None, ge=0, le=1000)
+    blockers: Optional[str] = Field(default=None, max_length=2000)
+    reason: str = Field(min_length=5, max_length=500)
+
+    @field_validator("work_completed", "reason")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 3:
+            raise ValueError("must not be blank")
+        return value
+
+
+@router.patch("/{report_id}")
+def amend_site_report(report_id: str, payload: SiteReportAmend, current_user: dict = Depends(get_current_user)):
+    """Correct a submitted report. The old and new text, the reason and who changed it are kept."""
+    if current_user["role"] not in {"super_admin", "pm", "site_manager"}:
+        raise HTTPException(status_code=403, detail="Only the site manager, the project manager or an admin can correct a report")
+    supabase = client_for_token(current_user["token"])
+    try:
+        return supabase.rpc("amend_site_report", {
+            "p_report_id": report_id,
+            "p_work_completed": payload.work_completed,
+            "p_workers_present_count": payload.workers_present_count,
+            "p_blockers": payload.blockers,
+            "p_reason": payload.reason,
+        }).execute().data
+    except Exception as exc:
+        code = str(getattr(exc, "code", ""))
+        message = str(getattr(exc, "message", None) or exc)
+        if code == "P0002":
+            raise HTTPException(status_code=404, detail="Report not found") from exc
+        if code == "42501":
+            raise HTTPException(status_code=403, detail=message) from exc
+        if code == "P0001":
+            raise HTTPException(status_code=422, detail=message) from exc
+        if code == "PGRST202" or "amend_site_report" in message:
+            raise HTTPException(status_code=503, detail="Report corrections need the latest database update (20261217_site_report_amendments.sql).") from exc
+        raise HTTPException(status_code=503, detail="Unable to correct the report. Please retry.") from exc
