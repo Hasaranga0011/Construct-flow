@@ -38,7 +38,7 @@ const roleConfig: Record<string, { color: string; bg: string; label: string }> =
 };
 
 export default function ProfileScreen() {
-  const { user, role } = useAuth();
+  const { user, role, refreshProfile } = useAuth();
   const { isDark } = useTheme();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -192,6 +192,7 @@ export default function ProfileScreen() {
       if (updateError) throw updateError;
 
       setProfile(prev => prev ? { ...prev, avatar_url: publicUrl } : null);
+      void refreshProfile(); // sidebar and header show the new photo straight away
       showToast('Profile photo updated!', 'success');
     } catch (e: any) {
       showToast(e.message || 'Upload failed.', 'error');
@@ -208,6 +209,7 @@ export default function ProfileScreen() {
       const { error } = await supabase.from('profiles').update(form).eq('id', user.id);
       if (error) throw error;
       setProfile(prev => prev ? { ...prev, ...form } : null);
+      void refreshProfile(); // sidebar and header show the new name straight away
       setEditMode(false);
       showToast('Profile saved!', 'success');
     } catch (e: any) {
