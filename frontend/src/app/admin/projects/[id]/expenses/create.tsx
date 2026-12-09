@@ -32,10 +32,15 @@ export default function AdminCreateExpensePage() {
   });
   const [loading, setLoading] = useState(false);
   const [boqItemId, setBoqItemId] = useState('');
+  const [boqChoices, setBoqChoices] = useState(0);
 
   const handleSubmit = async () => {
     if (!form.title.trim() || !form.amount) {
       toast.error('Title and Amount are required');
+      return;
+    }
+    if (boqChoices > 0 && !boqItemId) {
+      toast.error('Choose a BOQ reference. This project has a BOQ, so every expense must link to one of its items.');
       return;
     }
     if (!(Number(form.amount) > 0)) {
@@ -101,7 +106,7 @@ export default function AdminCreateExpensePage() {
       <ScrollView keyboardShouldPersistTaps="handled" className={`flex-1 ${isMobile ? 'p-4' : 'p-6'}`}>
         <View className="bg-white dark:bg-[#1E293B] rounded-3xl p-6 shadow-sm mb-10 border border-gray-100 dark:border-gray-800 max-w-2xl w-full mx-auto">
 
-          <BoqItemSelect expenseContext projectId={String(projectId || '')} value={boqItemId} onChange={id => setBoqItemId(id)} />
+          <BoqItemSelect expenseContext projectId={String(projectId || '')} value={boqItemId} onChange={id => setBoqItemId(id)} onChoicesLoaded={setBoqChoices} />
           {/* Expense Category Selector */}
           <View className="mb-5">
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700 dark:text-gray-300 font-bold mb-2">

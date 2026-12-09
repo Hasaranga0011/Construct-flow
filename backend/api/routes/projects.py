@@ -959,4 +959,7 @@ def add_project_expense(project_id: str, expense: ExpenseCreate, current_user: d
         code = str(getattr(exc, "code", ""))
         if code == "P0001" and str(getattr(exc, "message", "")) == "Insufficient project stock":
             raise HTTPException(status_code=409, detail="Quantity used is more than the current project stock.") from exc
-        raise HTTPException(status_code={"42501":403,"P0001":409,"23514":422}.get(code,503), detail="Expense was not recorded. Check stock, references and database migration.") from exc
+        # A database rule (P0001/23514) explains itself, e.g. "Choose a BOQ reference ..."; show it as written.
+        reason = str(getattr(exc, "message", "") or "") if code in {"P0001", "23514"} else ""
+        raise HTTPException(status_code={"42501":403,"P0001":409,"23514":422}.get(code,503),
+                            detail=reason or "Expense was not recorded. Check stock, references and database migration.") from exc
