@@ -21,6 +21,7 @@ import { downloadBoqTemplateXlsx } from '../../utils/boqDownload';
 import { getFreshAccessToken } from '../../services/api';
 import { BoqEditor } from '@/components/projects/BoqEditor';
 import { BoqChecksPanel, boqNeedsConfirmation } from '@/components/projects/BoqChecksPanel';
+import { boqContingency, boqProjectBudget, boqWorksTotal, withContingencyPercent } from '@/utils/boqChecks';
 import { notify } from '@/utils/notify';
 import { MAX_DURATION_DAYS, EditableMilestone, recalculateScheduleFromStart, seedMilestonesFromBoq, isValidYMD, addDaysToYMD, getTodayYMD } from '../../utils/boqSchedule';
 
@@ -59,6 +60,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
   // Smart BOQ ingestion state
   const [boqData, setBoqData] = useState<any>(null);
+  const [contingencyText, setContingencyText] = useState('');
   const [boqFileName, setBoqFileName] = useState<string>('');
   const [parsingBoq, setParsingBoq] = useState<boolean>(false);
   const [showBoqDetails, setShowBoqDetails] = useState<boolean>(false);
@@ -281,8 +283,10 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       setBoqData(data);
       setBoqConfirmed(false);
       setBoqFileName(filename);
+      // Project budget = measured works + contingency stated in the BOQ (contract-sum rule).
+      setContingencyText(boqContingency(data).percent ? String(boqContingency(data).percent) : '');
       if (data.total_budget) {
-        setTotalBudget(String(data.total_budget));
+        setTotalBudget(String(boqProjectBudget(data)));
       }
 
       // Seed milestones and auto-calculate Start Date, End Date & Milestone Due Dates from BOQ
@@ -293,7 +297,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
         setMilestones(schedule.milestones);
       }
 
-      toast.success(`BOQ parsed: ${data.items_count} items. Total: ${formatMoney(data.total_budget)}`);
+      toast.success(`BOQ parsed: ${data.items_count} items. Works ${formatMoney(data.total_budget)}; project budget ${formatMoney(boqProjectBudget(data))}`);
     } catch (err: any) {
       const readable = err?.message || 'Unable to parse BOQ';
       setErrorMsg(readable);
@@ -360,6 +364,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
 
   const handleClearBoq = () => {
     setBoqData(null);
+    setContingencyText('');
     setBoqConfirmed(false);
     setBoqFileName('');
     setShowBoqDetails(false);
@@ -741,7 +746,9 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                   {boqData && (
                     <View className="mb-3">
                       <BoqEditor value={boqData} onChange={next => {
-                        if (Number(next.total_budget) !== Number(boqData.total_budget)) setTotalBudget(previous => String(Number(previous || boqData.total_budget || 0) + Number(next.total_budget) - Number(boqData.total_budget)));
+                        // Contingency stays a percentage of the works, so the budget moves with the lines.
+                        const before = boqProjectBudget(boqData), after = boqProjectBudget(next);
+                        if (after !== before) setTotalBudget(previous => String(Math.round((Number(previous || before) + after - before) * 100) / 100));
                         setBoqData(next);
                       }} />
                     </View>
@@ -843,6 +850,35 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                         <Text className="text-xs font-bold text-gray-800">
                           {formatMoney(boqData.total_budget || 0)}
                         </Text>
+                      </View>
+
+                      {/* Project budget = measured works + contingency reserve */}
+                      <View className="mt-2 rounded-lg border border-gray-100 bg-gray-50 px-2.5 py-2">
+                        <View className="flex-row justify-between"><Text className="text-[11px] text-gray-600">Measured works (BOQ lines)</Text><Text className="text-[11px] font-semibold text-gray-800">{formatMoney(boqWorksTotal(boqData))}</Text></View>
+                        <View className="flex-row items-center justify-between mt-1">
+                          <View className="flex-row items-center">
+                            <Text className="text-[11px] text-gray-600 mr-1.5">Contingency</Text>
+                            <TextInput
+                              accessibilityLabel="Contingency percentage"
+                              className="border border-gray-200 rounded-md px-2 py-0.5 text-[11px] text-gray-800 bg-white w-14"
+                              keyboardType="numeric"
+                              placeholder="0"
+                              value={contingencyText}
+                              onChangeText={value => {
+                                const text = value.replace(/[^0-9.]/g, '');
+                                setContingencyText(text);
+                                const next = withContingencyPercent(boqData, Number(text) || 0);
+                                const before = boqProjectBudget(boqData), after = boqProjectBudget(next);
+                                if (after !== before) setTotalBudget(previous => String(Math.round((Number(previous || before) + after - before) * 100) / 100));
+                                setBoqData(next);
+                              }}
+                            />
+                            <Text className="text-[11px] text-gray-600 ml-1">%</Text>
+                          </View>
+                          <Text className="text-[11px] font-semibold text-gray-800">{formatMoney(boqContingency(boqData).amount)}</Text>
+                        </View>
+                        <View className="flex-row justify-between mt-1 pt-1 border-t border-gray-200"><Text className="text-[11px] font-bold text-gray-800">Project budget</Text><Text className="text-[11px] font-bold text-gray-900">{formatMoney(boqProjectBudget(boqData))}</Text></View>
+                        <Text className="text-[10px] text-gray-500 mt-1">Contingency is a reserve for unforeseen work and approved variations. It is not given to any milestone. Typical: 5–10%.</Text>
                       </View>
 
                       <BoqChecksPanel boq={boqData} confirmed={boqConfirmed} onConfirmedChange={setBoqConfirmed} />

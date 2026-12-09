@@ -138,6 +138,9 @@ def _promote_header_row(df: pd.DataFrame, header_keywords: List[str]) -> pd.Data
     return df
 
 
+# The overall budget line under a BOQ: measured works plus contingency.
+BUDGET_ROW = re.compile(r"^((indicative|overall|total)\s+)?(project\s+)?(budget|cost)\b|^total\s+project\s+(budget|cost)")
+
 # Rows that summarise the bill rather than list work: totals, contingency, VAT, overall budget.
 SUMMARY_ROW = re.compile(r"^((grand\s*)?(sub[\s-]*)?total\b|contingenc|provisional\s+sum|(add\s+)?vat\b|tax\b|"
                          r"(indicative\s+|overall\s+|total\s+)?(project\s+)?budget\b)")
@@ -211,6 +214,8 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     arithmetic_issues: List[Dict[str, Any]] = []
     zero_amount_items: List[str] = []
     declared_totals: List[float] = []
+    contingency_rows: List[Dict[str, Any]] = []
+    declared_budgets: List[float] = []
 
     for _, row in df.iterrows():
         raw_first = str(row.get(id_col, "")).strip() if id_col and pd.notna(row.get(id_col)) else ""
@@ -230,13 +235,19 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
                 labels = [str(v).strip().lower() for v in row.tolist() if isinstance(v, str) and v.strip()]
             summary_label = next((t for t in labels if SUMMARY_ROW.match(t)), None)
             if summary_label is not None:
-                if re.match(r"^(grand\s*)?total\b", summary_label) and amount_col:
-                    try:
-                        declared = _clean_float(row.get(amount_col))
-                    except ValueError:
-                        declared = 0.0
-                    if declared > 0:
-                        declared_totals.append(declared)
+                try:
+                    stated = _clean_float(row.get(amount_col)) if amount_col else 0.0
+                except ValueError:
+                    stated = 0.0
+                if re.match(r"^(grand\s*)?total\b", summary_label):
+                    if stated > 0:
+                        declared_totals.append(stated)
+                elif summary_label.startswith("contingenc"):
+                    # A contingency is a reserve on top of the measured works, not a work item.
+                    percent = re.search(r"(\d+(?:\.\d+)?)\s*%", summary_label)
+                    contingency_rows.append({"amount": stated, "percent": float(percent.group(1)) if percent else None})
+                elif BUDGET_ROW.match(summary_label) and stated > 0:
+                    declared_budgets.append(stated)
                 continue
             if not desc:
                 continue  # no activity on this row: nothing to read
@@ -390,6 +401,11 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     declared_total = max(declared_totals) if declared_totals else None
     total_difference = round(total_budget - declared_total, 2) if declared_total is not None else None
     total_matches = declared_total is None or abs(total_difference) <= max(1.0, declared_total * 0.001)
+    contingency = contingency_from_rows(contingency_rows, total_budget)
+    project_budget = round(total_budget + contingency["amount"], 2)
+    declared_budget = max(declared_budgets) if declared_budgets else None
+    budget_difference = round(project_budget - declared_budget, 2) if declared_budget is not None else None
+    budget_matches = declared_budget is None or abs(budget_difference) <= max(1.0, declared_budget * 0.001)
     checks = {
         "arithmetic_issues": arithmetic_issues[:50],
         "arithmetic_issue_count": len(arithmetic_issues),
@@ -399,11 +415,18 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
         "computed_total": round(total_budget, 2),
         "total_difference": total_difference,
         "total_matches": total_matches,
-        "passed": not arithmetic_issues and not zero_amount_items and total_matches,
+        "declared_budget": round(declared_budget, 2) if declared_budget is not None else None,
+        "budget_difference": budget_difference,
+        "budget_matches": budget_matches,
+        "passed": not arithmetic_issues and not zero_amount_items and total_matches and budget_matches,
     }
 
     return {
+        # total_budget is the measured works (the BOQ baseline: the sum of its lines).
+        # project_budget adds the contingency reserve, as a contract sum does.
         "total_budget": round(total_budget, 2),
+        "contingency": contingency,
+        "project_budget": project_budget,
         "checks": checks,
         "items_count": len(items),
         "items": items,  # Persist every line; the UI limits its own visible preview.
@@ -421,6 +444,24 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "is_realistic": feasibility_score >= 70
         }
     }
+
+
+def contingency_from_rows(rows: List[Dict[str, Any]], works_total: float) -> Dict[str, Any]:
+    """Contingency stated in the BOQ: its amount, or its percentage of the measured works."""
+    if not rows or works_total <= 0:
+        return {"percent": 0.0, "amount": 0.0, "source": "none"}
+    row = rows[0]
+    if row.get("amount", 0) > 0:
+        amount = float(row["amount"])
+        percent = amount / works_total * 100.0
+    elif row.get("percent") is not None:
+        percent = float(row["percent"])
+        amount = works_total * percent / 100.0
+    else:
+        return {"percent": 0.0, "amount": 0.0, "source": "none"}
+    if percent > 50:
+        raise ValueError("BOQ contingency is more than 50% of the measured works; check the contingency row")
+    return {"percent": round(percent, 2), "amount": round(amount, 2), "source": "file"}
 
 
 def _parse_material_rates_sheet(df: pd.DataFrame) -> List[Dict[str, Any]]:
@@ -622,6 +663,26 @@ def generate_blank_boq_xlsx() -> bytes:
                 cell.number_format = "#,##0.00"
             elif c in (8, 9):
                 cell.number_format = "#,##0.00"
+
+    # Summary under the bill, as in a priced BOQ: measured works, contingency reserve, project budget.
+    # Enter the contingency percentage in H30 (default 10%). The upload reads these rows by their labels.
+    bold = Font(name="Calibri", size=11, bold=True)
+    summary_rows = [
+        (29, "GRAND TOTAL (measured works)", "=SUM(J4:J28)", None),
+        (30, "Contingency", "=IF(ISNUMBER(H30),J29*H30,0)", 0.10),
+        (31, "Project Budget (works + contingency)", "=J29+J30", None),
+    ]
+    for r, label, formula, percent in summary_rows:
+        ws1.cell(row=r, column=9, value=label).font = bold
+        total_cell = ws1.cell(row=r, column=10, value=formula)
+        total_cell.font = bold
+        total_cell.number_format = "#,##0.00"
+        if percent is not None:
+            pct_cell = ws1.cell(row=r, column=8, value=percent)
+            pct_cell.number_format = "0%"
+        for c in (8, 9, 10):
+            ws1.cell(row=r, column=c).border = thin_border
+            ws1.cell(row=r, column=c).fill = sub_fill
 
     # --- Sheet 2: Material_Rates ---
     ws2 = wb.create_sheet("Material_Rates")

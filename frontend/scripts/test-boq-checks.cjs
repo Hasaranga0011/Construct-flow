@@ -53,4 +53,29 @@ test('A line without an amount is reported', () => {
   assert.equal(checks.passed, false);
 });
 
+test('Project budget = measured works + contingency, and contingency follows edited lines', () => {
+  const boq = { ...uploaded([line('Site clearing', 100, 1000, 100000)]), contingency: { percent: 10, amount: 10000, source: 'file' } };
+  assert.equal(b.boqWorksTotal(boq), 100000);
+  assert.equal(b.boqProjectBudget(boq), 110000);
+  const edited = { ...boq, items: [line('Site clearing', 200, 1000, 200000)] };
+  assert.equal(b.boqContingency(edited).amount, 20000);
+  assert.equal(b.boqProjectBudget(edited), 220000);
+});
+
+test('Changing the contingency percentage sets the project budget; it is capped at 50%', () => {
+  const boq = uploaded([line('Site clearing', 100, 1000, 100000)]);
+  assert.equal(b.boqProjectBudget(boq), 100000);
+  assert.equal(b.boqProjectBudget(b.withContingencyPercent(boq, 5)), 105000);
+  assert.equal(b.withContingencyPercent(boq, 80).contingency.percent, 50);
+});
+
+test("A project budget line in the file that does not match is reported", () => {
+  const boq = { ...uploaded([line('Site clearing', 100, 1000, 100000)]), contingency: { percent: 10 } };
+  boq.checks = { ...boq.checks, declared_budget: 125000 };
+  const checks = b.currentBoqChecks(boq);
+  assert.equal(checks.budget_matches, false);
+  assert.equal(checks.budget_difference, -15000);
+  assert.equal(checks.passed, false);
+});
+
 console.log(`${count} BOQ check tests passed`);

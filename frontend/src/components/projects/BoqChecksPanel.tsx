@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatCurrencyExact as formatMoney } from '@/utils/format';
-import { currentBoqChecks } from '@/utils/boqChecks';
+import { currentBoqChecks, boqContingency, boqProjectBudget } from '@/utils/boqChecks';
 
 export { boqNeedsConfirmation } from '@/utils/boqChecks';
 
@@ -47,6 +47,17 @@ export function BoqChecksPanel({ boq, confirmed, onConfirmedChange }: Props) {
       details: [],
     },
   ];
+  const contingency = boqContingency(boq);
+  const projectBudget = boqProjectBudget(boq);
+  rows.push({
+    ok: checks.budget_matches !== false,
+    text: contingency.percent > 0
+      ? `Contingency ${contingency.percent}% = ${formatMoney(contingency.amount)}, kept as a reserve (not given to milestones). Project budget ${formatMoney(projectBudget)}`
+      : `No contingency in the BOQ; project budget = measured works ${formatMoney(projectBudget)}`,
+    details: checks.declared_budget == null ? [] : [checks.budget_matches
+      ? `Matches the file's project budget line (${formatMoney(Number(checks.declared_budget))})`
+      : `The file's project budget line says ${formatMoney(Number(checks.declared_budget))}`],
+  });
 
   return (
     <View className={`mt-3 rounded-xl border p-3 ${checks.passed ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
@@ -60,7 +71,7 @@ export function BoqChecksPanel({ boq, confirmed, onConfirmedChange }: Props) {
             <Text maxFontSizeMultiplier={1.3} style={{ flexShrink: 1 }} className="text-[11px] text-gray-700 ml-1.5">{row.text}</Text>
           </View>
           {row.details.map((detail, index) => (
-            <Text key={`${detail}-${index}`} maxFontSizeMultiplier={1.3} className="text-[10px] text-amber-800 mt-1 ml-5">• {detail}</Text>
+            <Text key={`${detail}-${index}`} maxFontSizeMultiplier={1.3} className={`text-[10px] mt-1 ml-5 ${row.ok ? 'text-gray-600' : 'text-amber-800'}`}>• {detail}</Text>
           ))}
         </View>
       ))}
