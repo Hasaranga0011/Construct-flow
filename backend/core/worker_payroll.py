@@ -1,6 +1,27 @@
 """One calculation for worker estimates and generated salary slips."""
+import os
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
+
+HALF_DAY = Decimal("0.5")
+
+
+def full_day_hours() -> Decimal:
+    """Hours a worker must complete for a full day's pay (default 7; set PAYROLL_FULL_DAY_HOURS to change)."""
+    try:
+        value = Decimal(str(os.getenv("PAYROLL_FULL_DAY_HOURS", "7")))
+    except Exception:
+        value = Decimal(7)
+    return value if 0 < value <= 8 else Decimal(7)
+
+
+def half_day_hours() -> Decimal:
+    """Hours needed for half a day's pay (default 4; PAYROLL_HALF_DAY_HOURS). Less than this earns no day pay."""
+    try:
+        value = Decimal(str(os.getenv("PAYROLL_HALF_DAY_HOURS", "4")))
+    except Exception:
+        value = Decimal(4)
+    return value if 0 < value < full_day_hours() else min(Decimal(4), full_day_hours() / 2)
 
 
 def summarize_salary_slips(slips, start, end):
@@ -35,6 +56,13 @@ def _is_present(record: dict) -> bool:
     )
 
 
+def _hours_known(record: dict) -> bool:
+    """True when the day's length is recorded (check-in and check-out, or hours entered)."""
+    if record.get("check_in_time") and record.get("check_out_time"):
+        return True
+    return record.get("hours_worked") is not None and Decimal(str(record.get("hours_worked") or 0)) > 0
+
+
 def _record_hours_and_overtime(record: dict) -> tuple[Decimal, Decimal]:
     ci = record.get("check_in_time")
     co = record.get("check_out_time")
@@ -58,20 +86,34 @@ def _record_hours_and_overtime(record: dict) -> tuple[Decimal, Decimal]:
 
 
 def calculate_payroll(records, daily_rate, overtime_rate=None):
+    """Pay for present days.
+
+    Day rule for a dated day whose worked hours are recorded:
+    at least full_day_hours() -> full day, at least half_day_hours() -> half day,
+    less (e.g. checked out two minutes after check-in) -> no day pay. A day without a recorded length
+    (marked Present, or not checked out yet) keeps a full day, as before.
+    Overtime is still the time beyond 8 hours.
+    """
     present = [r for r in (records or []) if _is_present(r)]
-    days = len({r["date"] for r in present if r.get("date")})
+    present_dates = {r["date"] for r in present if r.get("date")}
     grouped = {}
     for record in present:
         key = record.get("date") or record.get("id")
         hours, overtime = _record_hours_and_overtime(record)
         if hours < 0 or overtime < 0:
             raise ValueError("Attendance hours cannot be negative")
-        previous = grouped.get(key, (Decimal(0), Decimal(0)))
-        grouped[key] = (max(hours, previous[0]), max(overtime, previous[1]))
+        previous = grouped.get(key, (Decimal(0), Decimal(0), False))
+        grouped[key] = (max(hours, previous[0]), max(overtime, previous[1]), previous[2] or _hours_known(record))
+    threshold = full_day_hours()
+    half_threshold = half_day_hours()
+    measured = [grouped[key][0] for key in present_dates if grouped[key][2]]
+    half_days = sum(1 for h in measured if half_threshold <= h < threshold)
+    unpaid_days = sum(1 for h in measured if h < half_threshold)
+    days = Decimal(len(present_dates)) - HALF_DAY * half_days - unpaid_days
     pairs = list(grouped.values())
     hours = sum((p[0] for p in pairs), Decimal(0))
     overtime = sum((p[1] for p in pairs), Decimal(0))
-    if daily_rate is None and days:
+    if daily_rate is None and present_dates:
         raise ValueError("Your daily rate has not been set. Please contact your Project Manager.")
     rate = Decimal(str(daily_rate or 0))
     base = rate * days
@@ -79,7 +121,10 @@ def calculate_payroll(records, daily_rate, overtime_rate=None):
     amount = lambda n: float(n.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
     hours_num = lambda n: float(n.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
     return {
-        "total_days": days,
+        "total_days": int(days) if days == days.to_integral_value() else float(days),
+        "present_days": len(present_dates),
+        "half_days": half_days,
+        "unpaid_short_days": unpaid_days,
         "total_hours": hours_num(hours),
         "overtime_hours": hours_num(overtime),
         "daily_rate": float(rate) if daily_rate is not None else None,

@@ -127,7 +127,7 @@ def get_payroll(current_user: dict = Depends(require_manager_or_admin)):
 
         for summary in payroll_data.values():
             totals = calculate_payroll(summary.pop('records'),0)
-            summary.update(total_hours=totals['total_hours'],days_present=totals['total_days'],overtime_hours=totals['overtime_hours'])
+            summary.update(total_hours=totals['total_hours'],days_present=totals["present_days"],overtime_hours=totals['overtime_hours'])
 
         return list(payroll_data.values())
     except HTTPException:
@@ -642,7 +642,12 @@ def generate_salary(payload: SalaryGenerateRequest, current_user: dict = Depends
                     slips_to_insert[-1]['boq_item_id'] = rate_lines[0]['id']
         user_ids = [s["worker_id"] for s in slips_to_insert]
         if slips_to_insert:
-            supabase.table("salary_slips").insert(slips_to_insert).execute()
+            try:
+                supabase.table("salary_slips").insert(slips_to_insert).execute()
+            except Exception as exc:
+                if str(getattr(exc, 'code', '')) == '22P02' and 'integer' in str(exc).lower():
+                    raise HTTPException(503, "Half-day pay needs the database update 20261220_salary_half_days.sql. Run it in Supabase and try again.") from exc
+                raise
 
             # Notify each worker in-app and by email about their new salary slip.
             try:
