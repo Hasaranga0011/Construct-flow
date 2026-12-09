@@ -101,3 +101,31 @@ def test_blank_template_has_the_summary_rows_and_reads_back():
     out = io.BytesIO(); wb.save(out)
     result = parse_boq_file(out.getvalue(), "filled.xlsx")
     assert result["items_count"] == 1 and result["project_budget"] == 123750 and result["checks"]["passed"] is True
+
+
+def galle_layout(grand_total=None):
+    # Sub Total / Contingency 5% / Grand Total in the rate column, with notes in column A on the same rows.
+    works, contingency = 520000 + 988000, 75400
+    return frame(
+        ("C-01", "RCC columns", "Phase 3 - Superstructure", "m3", 5, 104000, 520000),
+        ("C-02", "Block walls", "Phase 3 - Superstructure", "m2", 260, 3800, 988000),
+        (None, None, None, None, None, None, None),
+        ("Sample: single-storey house, Galle district.", None, None, None, None, "Sub Total (LKR)", works),
+        ("Rates are approximate composite rates, Dec 2026.", None, None, None, None, "Contingency 5% (LKR)", contingency),
+        ("Contingency 5% is an assumption - change the 0.05 in J31 if needed.", None, None, None, None, "Grand Total (LKR)",
+         works + contingency if grand_total is None else grand_total),
+    )
+
+
+def test_sub_total_then_contingency_then_grand_total_with_notes_in_column_a():
+    result = parse_boq_dataframe(galle_layout())
+    assert result["items_count"] == 2 and result["total_budget"] == 1508000
+    assert result["contingency"] == {"percent": 5.0, "amount": 75400.0, "source": "file"}
+    assert result["project_budget"] == 1583400
+    checks = result["checks"]
+    assert checks["declared_total"] == 1508000 and checks["declared_budget"] == 1583400 and checks["passed"] is True
+
+
+def test_wrong_grand_total_below_the_contingency_is_flagged_as_a_budget_mismatch():
+    checks = parse_boq_dataframe(galle_layout(grand_total=1700000))["checks"]
+    assert checks["total_matches"] is True and checks["budget_matches"] is False and checks["passed"] is False

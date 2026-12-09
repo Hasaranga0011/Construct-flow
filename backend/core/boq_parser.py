@@ -214,10 +214,14 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     arithmetic_issues: List[Dict[str, Any]] = []
     zero_amount_items: List[str] = []
     declared_totals: List[float] = []
-    contingency_rows: List[Dict[str, Any]] = []
-    declared_budgets: List[float] = []
+    summary_rows: List[Dict[str, Any]] = []
+    last_item_row = -1
+    # Cells to read a summary label from: the amount column first, then leftwards.
+    columns = list(df.columns)
+    start = columns.index(amount_col) if amount_col in columns else len(columns) - 1
+    label_scan = list(range(start, -1, -1)) + list(range(start + 1, len(columns)))
 
-    for _, row in df.iterrows():
+    for row_no, (_, row) in enumerate(df.iterrows()):
         raw_first = str(row.get(id_col, "")).strip() if id_col and pd.notna(row.get(id_col)) else ""
         desc = str(row.get(desc_col, "")).strip() if pd.notna(row.get(desc_col)) else ""
 
@@ -226,31 +230,31 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             desc if desc.upper().startswith(("PHASE", "STAGE", "SECTION", "MILESTONE")) else ""
         )
 
-        # Summary rows ("GRAND TOTAL", "Contingency (10%)", "Indicative Project Budget") are often
-        # labelled in the rate or quantity column, not the description. Read their label from any
-        # cell before treating those cells as numbers, so the template's own total rows never fail.
+        # Summary rows ("Sub Total", "GRAND TOTAL", "Contingency 5%", "Project Budget") are often
+        # labelled in the rate or quantity column, not the description, and may share the row with a
+        # note in column A. Read the label nearest the amount column before treating cells as numbers.
         if not banner_candidate:
-            labels = [t for t in (desc.lower(), raw_first.lower()) if t]
-            if not desc and not raw_first:
-                labels = [str(v).strip().lower() for v in row.tolist() if isinstance(v, str) and v.strip()]
+            if desc:
+                labels = [t for t in (desc.lower(), raw_first.lower()) if t]
+            else:
+                labels = [str(row.iloc[i]).strip().lower() for i in label_scan
+                          if isinstance(row.iloc[i], str) and 0 < len(row.iloc[i].strip()) <= 40]
             summary_label = next((t for t in labels if SUMMARY_ROW.match(t)), None)
             if summary_label is not None:
                 try:
                     stated = _clean_float(row.get(amount_col)) if amount_col else 0.0
                 except ValueError:
                     stated = 0.0
-                if re.match(r"^(grand\s*)?total\b", summary_label):
-                    if stated > 0:
-                        declared_totals.append(stated)
-                elif summary_label.startswith("contingenc"):
-                    # A contingency is a reserve on top of the measured works, not a work item.
-                    percent = re.search(r"(\d+(?:\.\d+)?)\s*%", summary_label)
-                    contingency_rows.append({"amount": stated, "percent": float(percent.group(1)) if percent else None})
-                elif BUDGET_ROW.match(summary_label) and stated > 0:
-                    declared_budgets.append(stated)
+                kind = ("subtotal" if re.match(r"^sub[\s-]*total\b", summary_label)
+                        else "total" if re.match(r"^(grand\s*)?total\b", summary_label) and not BUDGET_ROW.match(summary_label)
+                        else "contingency" if summary_label.startswith("contingenc")
+                        else "budget" if BUDGET_ROW.match(summary_label) else "other")
+                percent = re.search(r"(\d+(?:\.\d+)?)\s*%", summary_label)
+                summary_rows.append({"kind": kind, "value": stated, "row": row_no,
+                                     "percent": float(percent.group(1)) if percent else None})
                 continue
             if not desc:
-                continue  # no activity on this row: nothing to read
+                continue  # no activity on this row (blank or a note): nothing to read
 
         def number(column):
             if not column:
@@ -332,6 +336,7 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
             "deliverable": str(row.get(deliverable_col, "")).strip() if deliverable_col and pd.notna(row.get(deliverable_col)) else None,
         }
         items.append(item_dict)
+        last_item_row = row_no
 
         # Cross check against CIDA / market benchmarks
         desc_lower = desc.lower()
@@ -398,10 +403,28 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
     deduction = min(len(severe_underestimates) * 10, 40)
     feasibility_score = max(50, 100 - deduction)
 
+    # Read the summary block as a quantity surveyor does: totals above the contingency line state the
+    # measured works ("Sub Total" or "GRAND TOTAL"); a total below it includes the contingency, so it
+    # is the project budget, whatever it is called ("Grand Total", "Project Budget").
+    contingency_lines = [r for r in summary_rows if r["kind"] == "contingency"]
+    first_contingency = min((r["row"] for r in contingency_lines if r["row"] > last_item_row), default=None)
+    before = lambda r: first_contingency is None or r["row"] < first_contingency
+    for r in summary_rows:
+        if r["value"] <= 0:
+            continue
+        if r["kind"] == "total" and before(r):
+            declared_totals.append(r["value"])
+        elif r["kind"] == "subtotal" and r["row"] > last_item_row and before(r):
+            declared_totals.append(r["value"])  # a sub total under the last item is the works total
+    if not contingency_lines:
+        # Without a contingency, "Total project cost/budget" is the same as the works total.
+        declared_totals.extend(r["value"] for r in summary_rows if r["kind"] == "budget" and r["value"] > 0)
+    declared_budgets = [r["value"] for r in summary_rows if r["value"] > 0 and contingency_lines and (
+        r["kind"] == "budget" or (r["kind"] in ("total", "subtotal") and first_contingency is not None and r["row"] > first_contingency))]
     declared_total = max(declared_totals) if declared_totals else None
     total_difference = round(total_budget - declared_total, 2) if declared_total is not None else None
     total_matches = declared_total is None or abs(total_difference) <= max(1.0, declared_total * 0.001)
-    contingency = contingency_from_rows(contingency_rows, total_budget)
+    contingency = contingency_from_rows(sorted(contingency_lines, key=lambda r: r["value"] <= 0), total_budget)
     project_budget = round(total_budget + contingency["amount"], 2)
     declared_budget = max(declared_budgets) if declared_budgets else None
     budget_difference = round(project_budget - declared_budget, 2) if declared_budget is not None else None
@@ -451,8 +474,9 @@ def contingency_from_rows(rows: List[Dict[str, Any]], works_total: float) -> Dic
     if not rows or works_total <= 0:
         return {"percent": 0.0, "amount": 0.0, "source": "none"}
     row = rows[0]
-    if row.get("amount", 0) > 0:
-        amount = float(row["amount"])
+    stated = row.get("amount", row.get("value", 0)) or 0
+    if stated > 0:
+        amount = float(stated)
         percent = amount / works_total * 100.0
     elif row.get("percent") is not None:
         percent = float(row["percent"])
@@ -460,7 +484,7 @@ def contingency_from_rows(rows: List[Dict[str, Any]], works_total: float) -> Dic
     else:
         return {"percent": 0.0, "amount": 0.0, "source": "none"}
     if percent > 50:
-        raise ValueError("BOQ contingency is more than 50% of the measured works; check the contingency row")
+        raise ValueError(f"BOQ contingency (Rs. {amount:,.2f}) is more than 50% of the measured works (Rs. {works_total:,.2f}); check the contingency row")
     return {"percent": round(percent, 2), "amount": round(amount, 2), "source": "file"}
 
 
