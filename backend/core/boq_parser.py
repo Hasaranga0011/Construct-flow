@@ -138,6 +138,11 @@ def _promote_header_row(df: pd.DataFrame, header_keywords: List[str]) -> pd.Data
     return df
 
 
+# Rows that summarise the bill rather than list work: totals, contingency, VAT, overall budget.
+SUMMARY_ROW = re.compile(r"^((grand\s*)?(sub[\s-]*)?total\b|contingenc|provisional\s+sum|(add\s+)?vat\b|tax\b|"
+                         r"(indicative\s+|overall\s+|total\s+)?(project\s+)?budget\b)")
+
+
 def _clean_float(val: Any) -> float:
     if val is None or (isinstance(val, float) and pd.isna(val)):
         return 0.0
@@ -215,9 +220,40 @@ def parse_boq_dataframe(df: pd.DataFrame) -> Dict[str, Any]:
         banner_candidate = raw_first if raw_first.upper().startswith(("PHASE", "STAGE", "SECTION", "MILESTONE")) else (
             desc if desc.upper().startswith(("PHASE", "STAGE", "SECTION", "MILESTONE")) else ""
         )
-        qty_val = _clean_float(row.get(qty_col)) if qty_col else 0.0
-        rate_val = _clean_float(row.get(rate_col)) if rate_col else 0.0
-        amt_val = _clean_float(row.get(amount_col)) if amount_col else 0.0
+
+        # Summary rows ("GRAND TOTAL", "Contingency (10%)", "Indicative Project Budget") are often
+        # labelled in the rate or quantity column, not the description. Read their label from any
+        # cell before treating those cells as numbers, so the template's own total rows never fail.
+        if not banner_candidate:
+            labels = [t for t in (desc.lower(), raw_first.lower()) if t]
+            if not desc and not raw_first:
+                labels = [str(v).strip().lower() for v in row.tolist() if isinstance(v, str) and v.strip()]
+            summary_label = next((t for t in labels if SUMMARY_ROW.match(t)), None)
+            if summary_label is not None:
+                if re.match(r"^(grand\s*)?total\b", summary_label) and amount_col:
+                    try:
+                        declared = _clean_float(row.get(amount_col))
+                    except ValueError:
+                        declared = 0.0
+                    if declared > 0:
+                        declared_totals.append(declared)
+                continue
+            if not desc:
+                continue  # no activity on this row: nothing to read
+
+        def number(column):
+            if not column:
+                return 0.0
+            try:
+                return _clean_float(row.get(column))
+            except ValueError as exc:
+                if "invalid numeric" not in str(exc):
+                    raise
+                where = desc or raw_first or "a row"
+                raise ValueError(f"BOQ contains an invalid numeric value: '{str(row.get(column))[:40]}' in {column} for {where[:60]}") from exc
+        qty_val = number(qty_col)
+        rate_val = number(rate_col)
+        amt_val = number(amount_col)
         if any(not math.isfinite(n) or n < 0 for n in (qty_val, rate_val, amt_val)):
             raise ValueError("BOQ quantities, rates and amounts must be finite and nonnegative")
 
