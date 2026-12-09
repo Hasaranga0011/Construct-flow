@@ -668,12 +668,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
                     className="w-full border border-gray-300 rounded-xl px-4 py-3 text-brand-text bg-gray-50 focus:border-brand-orange focus:bg-white transition-colors"
                     placeholder="e.g. Marina Tower, Colombo 03"
                     value={name}
-                    onChangeText={(t) => {
-                      setName(t);
-                      if (/test|demo|sample/i.test(t)) {
-                        setIsTest(true);
-                      }
-                    }}
+                    onChangeText={setName}
                   />
                 </View>
 
