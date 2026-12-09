@@ -8,6 +8,7 @@ from fastapi import HTTPException
 @pytest.mark.parametrize('code,message,status,expected', [
     ('P0001', 'Invalid or unapproved worker assignment', 422, 'Invalid or unapproved worker assignment'),
     ('P0001', 'Milestone title required', 422, 'Milestone title required'),
+    ('P0001', 'Complete every milestone before marking the project Completed', 422, 'Complete every milestone'),
     ('23503', 'private schema constraint', 422, 'no longer available'),
     ('23505', 'private schema constraint', 409, 'duplicate'),
     ('23505', projects.WORKER_PROJECT_CONFLICT, 409, 'already assigned to another project'),

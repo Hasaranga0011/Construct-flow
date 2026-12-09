@@ -105,8 +105,8 @@ def test_project_delete_archive_only(monkeypatch):
 
     res = projects.delete_project("proj-1", archive_only=True, current_user={"id": "admin-1", "email": "admin@test.com", "role": "super_admin"})
 
-    assert res["status"] == "archived"
-    assert ("projects", {"status": "archived"}) in updates
+    assert res["status"] == "Archived"
+    assert ("projects", {"status": "Archived", "status_before_archive": "In Progress"}) in updates
 
 
 def test_project_permanent_delete_uses_atomic_caller_rpc(monkeypatch):
@@ -121,32 +121,80 @@ def test_project_permanent_delete_uses_atomic_caller_rpc(monkeypatch):
     assert calls==[('permanently_delete_project',{'p_project_id':'proj-1','p_confirmation':'Project name'})]
 
 
-def test_project_restore(monkeypatch):
-    updates = []
-    audit_logs = []
+class FakeDb:
+    """Tables as lists of rows; supports the filters archive/restore use."""
+    def __init__(self, tables):
+        self.tables, self.updates, self.logs = tables, [], []
 
-    class MockServiceClient:
-        def table(self, name):
-            class Query:
-                def select(self, *args, **kwargs): return self
-                def eq(self, *args): return self
-                def update(self, data):
-                    updates.append((name, data))
-                    return self
-                def insert(self, data):
-                    audit_logs.append((name, data))
-                    return self
-                def execute(self):
-                    if name == "projects":
-                        return SimpleNamespace(data=[{"id": "proj-archived", "name": "Archived Villa", "status": "archived"}])
-                    return SimpleNamespace(data=[], count=0)
-            return Query()
+    def table(self, name):
+        db = self
+        class Query:
+            def __init__(self): self.filters, self.payload = [], None
+            def select(self, *a, **k): return self
+            def order(self, *a, **k): return self
+            def limit(self, *a, **k): return self
+            def eq(self, col, val): self.filters.append(lambda r: r.get(col) == val); return self
+            def neq(self, col, val): self.filters.append(lambda r: r.get(col) != val); return self
+            def in_(self, col, vals): self.filters.append(lambda r: r.get(col) in vals); return self
+            def ilike(self, col, pattern): self.filters.append(lambda r: pattern.strip('%') in str(r.get(col))); return self
+            def update(self, data): self.payload = data; return self
+            def insert(self, data): db.logs.append((name, data)); return self
+            def execute(self):
+                rows = [r for r in db.tables.get(name, []) if all(f(r) for f in self.filters)]
+                if self.payload is not None:
+                    db.updates.append((name, self.payload))
+                    for r in rows: r.update(self.payload)
+                return SimpleNamespace(data=rows, count=len(rows))
+        return Query()
 
-    monkeypatch.setattr(projects, "setup_client", lambda: MockServiceClient())
 
-    res = projects.restore_project("proj-archived", current_user={"id": "admin-1", "email": "admin@test.com", "role": "super_admin"})
+ADMIN = {"id": "admin-1", "email": "admin@test.com", "role": "super_admin"}
 
-    assert res["status"] == "active"
-    assert ("projects", {"status": "active"}) in updates
-    assert any("project_restore" in str(log) for log in audit_logs)
+
+@pytest.mark.parametrize("before", ["Completed", "On Hold", "Planning", "In Progress"])
+def test_archive_then_restore_returns_the_same_status(monkeypatch, before):
+    db = FakeDb({"projects": [{"id": "p1", "name": "Villa", "status": before, "status_before_archive": None}], "milestones": [{"project_id": "p1", "status": "Completed"}]})
+    monkeypatch.setattr(projects, "setup_client", lambda: db)
+    assert projects.delete_project("p1", archive_only=True, current_user=ADMIN)["status"] == "Archived"
+    assert db.tables["projects"][0]["status_before_archive"] == before
+    res = projects.restore_project("p1", current_user=ADMIN)
+    assert res["status"] == before and db.tables["projects"][0]["status"] == before
+    assert db.tables["projects"][0]["status_before_archive"] is None
+    assert any("project_restore" in str(log) for log in db.logs)
+
+
+def test_restore_completed_project_with_unfinished_milestones_goes_back_in_progress(monkeypatch):
+    db = FakeDb({"projects": [{"id": "p1", "name": "Karapitiya", "status": "Archived", "status_before_archive": "Completed"}],
+                 "milestones": [{"project_id": "p1", "status": "Completed"}, {"project_id": "p1", "status": "In Progress"}]})
+    monkeypatch.setattr(projects, "setup_client", lambda: db)
+    res = projects.restore_project("p1", current_user=ADMIN)
+    assert res["status"] == "In Progress" and "1 milestone" in res["message"]
+
+
+def test_restore_of_project_archived_before_the_update_reads_the_audit_log(monkeypatch):
+    db = FakeDb({"projects": [{"id": "p1", "name": "Old", "status": "archived"}],
+                 "inventory_logs": [{"action": "project_archive", "notes": "Admin a performed archive on project p1: {'name': 'Old', 'previous_status': 'completed'}", "logged_at": "2026-12-01"}]})
+    monkeypatch.setattr(projects, "setup_client", lambda: db)
+    assert projects.restore_project("p1", current_user=ADMIN)["status"] == "Completed"
+    assert ("projects", {"status": "Completed"}) in db.updates
+
+
+def test_restore_without_any_record_defaults_to_in_progress_and_refuses_live_projects(monkeypatch):
+    db = FakeDb({"projects": [{"id": "p1", "name": "Old", "status": "archived"}, {"id": "p2", "name": "Live", "status": "In Progress"}]})
+    monkeypatch.setattr(projects, "setup_client", lambda: db)
+    assert projects.restore_project("p1", current_user=ADMIN)["status"] == "In Progress"
+    with pytest.raises(HTTPException) as exc:
+        projects.restore_project("p2", current_user=ADMIN)
+    assert exc.value.status_code == 409
+
+
+def test_restore_refuses_when_site_manager_is_on_another_live_project(monkeypatch):
+    db = FakeDb({"projects": [{"id": "p1", "name": "Galle", "status": "Archived", "status_before_archive": "On Hold"}, {"id": "p2", "name": "Matara", "status": "In Progress"}],
+                 "site_manager_sites": [{"project_id": "p1", "site_manager_id": "sm1"}, {"project_id": "p2", "site_manager_id": "sm1"}],
+                 "profiles": [{"id": "sm1", "full_name": "Sitemanager1"}]})
+    monkeypatch.setattr(projects, "setup_client", lambda: db)
+    with pytest.raises(HTTPException) as exc:
+        projects.restore_project("p1", current_user=ADMIN)
+    assert exc.value.status_code == 409 and "Sitemanager1" in exc.value.detail and "Matara" in exc.value.detail
+    assert db.tables["projects"][0]["status"] == "Archived"
 

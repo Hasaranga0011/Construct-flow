@@ -1,3 +1,4 @@
+import { isLiveProject } from '../../services/dashboardData';
 import { ModalViewport } from '../common/ModalViewport';
 import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, ActivityIndicator, Modal } from 'react-native';
@@ -44,11 +45,11 @@ export const InviteClientModal = ({ visible, onClose, onSuccess }: InviteClientM
       try {
         const { data, error } = await supabase
           .from('projects')
-          .select('id, name')
-          .eq('status', 'active');
+          .select('id, name, status, is_test');
 
         if (error) throw error;
-        if (isMounted) setProjects(data || []);
+        // Any live project (Planning, Active or On hold), not only rows spelt 'active'.
+        if (isMounted) setProjects((data || []).filter((p: any) => isLiveProject(p)).map((p: any) => ({ id: p.id, name: p.name })));
       } catch (err) {
         console.warn('Could not load projects for invite client modal', err);
       } finally {

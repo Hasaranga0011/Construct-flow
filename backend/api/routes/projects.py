@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, HTTPException, Request, Depends, UploadFile, File, Form, Query
 from typing import List, Optional, Dict, Any
 from datetime import date, datetime, timezone
@@ -22,6 +23,8 @@ PROJECT_VALIDATION_MESSAGES = {
     'Worker rate override requires an assigned worker',
     'BOQ document requires a secure storage URL',
     'A BOQ item cannot change its item type',
+    # Raised by migration 20261221_project_complete_needs_milestones.sql.
+    'Complete every milestone before marking the project Completed',
 }
 for assignment_role in ('pm', 'client'):
     PROJECT_VALIDATION_MESSAGES.add(f'Invalid or unapproved assignment for {assignment_role}_id')
@@ -584,9 +587,18 @@ def delete_project(project_id: str, archive_only: bool = False, confirmation_nam
     if not rows:
         raise HTTPException(404, 'Project not found')
     project = rows[0]
-    service_client.table('projects').update({'status': 'archived'}).eq('id', project_id).execute()
-    record_project_audit_log(current_user, 'archive', project_id, {'name': project.get('name'), 'previous_status': project.get('status')})
-    return {'message': 'Project archived successfully', 'status': 'archived'}
+    from core.project_status import canonical_project_status
+    previous = canonical_project_status(project.get('status'))
+    if previous == 'Archived':
+        return {'message': 'Project is already archived', 'status': 'Archived'}
+    try:
+        # Remember the status so a restore returns the project exactly as it was.
+        service_client.table('projects').update({'status': 'Archived', 'status_before_archive': previous}).eq('id', project_id).execute()
+    except Exception:
+        # Database update 20261222 not run yet: archive anyway; restore reads the audit log instead.
+        service_client.table('projects').update({'status': 'Archived'}).eq('id', project_id).execute()
+    record_project_audit_log(current_user, 'archive', project_id, {'name': project.get('name'), 'previous_status': previous})
+    return {'message': 'Project archived successfully', 'status': 'Archived'}
 
 
 @router.post("/{project_id}/restore")
@@ -598,9 +610,61 @@ def restore_project(project_id: str, current_user: dict = Depends(require_admin)
 
     project = proj_res.data[0]
     project_name = project.get("name") or "Unnamed Project"
-    service_client.table("projects").update({"status": "active"}).eq("id", project_id).execute()
-    record_project_audit_log(current_user, "restore", project_id, {"name": project_name, "previous_status": project.get("status")})
-    return {"message": f"Project '{project_name}' has been restored successfully.", "status": "active"}
+    from core.project_status import canonical_project_status, is_live_status
+    if canonical_project_status(project.get("status")) != "Archived":
+        raise HTTPException(409, f"Project '{project_name}' is not archived.")
+    target = restore_status(service_client, project)
+    note = ""
+    if target == "Completed":
+        unfinished = service_client.table("milestones").select("id").eq("project_id", project_id).neq("status", "Completed").execute().data or []
+        if unfinished:
+            target, note = "In Progress", f" It was Completed, but {len(unfinished)} milestone(s) are not finished, so it is back In Progress."
+    if is_live_status(target):
+        conflict = site_manager_busy_elsewhere(service_client, project_id)
+        if conflict:
+            raise HTTPException(409, f"Cannot restore '{project_name}' as {target}: site manager {conflict[0]} now works on '{conflict[1]}'. "
+                                     "A site manager works on one project at a time. Remove them from that project, or from this one, first.")
+    service_client.table("projects").update({"status": target, "status_before_archive": None} if "status_before_archive" in project else {"status": target}).eq("id", project_id).execute()
+    record_project_audit_log(current_user, "restore", project_id, {"name": project_name, "previous_status": project.get("status"), "restored_status": target})
+    return {"message": f"Project '{project_name}' has been restored as {target}.{note}", "status": target}
+
+
+def restore_status(service_client, project: dict) -> str:
+    """The status a project had before it was archived; In Progress when that was never recorded."""
+    from core.project_status import canonical_project_status, PROJECT_STATUSES
+    saved = canonical_project_status(project.get("status_before_archive"))
+    if saved in PROJECT_STATUSES and saved != "Archived":
+        return saved
+    try:  # projects archived before database update 20261222: read the archive audit entry
+        logs = service_client.table("inventory_logs").select("notes, logged_at").eq("action", "project_archive") \
+            .ilike("notes", f"%{project['id']}%").order("logged_at", desc=True).limit(1).execute().data or []
+        match = re.search(r"'previous_status': '([^']+)'", logs[0].get("notes") or "") if logs else None
+        found = canonical_project_status(match.group(1)) if match else ""
+        if found in PROJECT_STATUSES and found != "Archived":
+            return found
+    except Exception:
+        pass
+    return "In Progress"
+
+
+def site_manager_busy_elsewhere(service_client, project_id: str):
+    """(site manager name, other project name) when a site manager of this project is on another live project."""
+    from core.project_status import is_live_status
+    mine = service_client.table("site_manager_sites").select("site_manager_id").eq("project_id", project_id).execute().data or []
+    for row in mine:
+        sm = row.get("site_manager_id")
+        if not sm:
+            continue
+        others = service_client.table("site_manager_sites").select("project_id").eq("site_manager_id", sm).neq("project_id", project_id).execute().data or []
+        ids = [o["project_id"] for o in others if o.get("project_id")]
+        if not ids:
+            continue
+        projects = service_client.table("projects").select("id, name, status").in_("id", ids).execute().data or []
+        live = [p for p in projects if is_live_status(p.get("status"))]
+        if live:
+            person = (service_client.table("profiles").select("full_name").eq("id", sm).execute().data or [{}])[0]
+            return person.get("full_name") or "assigned", live[0].get("name") or "another project"
+    return None
 
 
 from pydantic import BaseModel, Field

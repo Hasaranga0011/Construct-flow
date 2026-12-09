@@ -225,7 +225,7 @@ export default function AdminProjectDetailsPage() {
     if (!project) return;
     const confirmed = await confirmAction(
       'Restore Project',
-      `Restore "${project.name}" to active status?\n\nThe project will return to active dashboards and project lists.`,
+      `Restore "${project.name}"?\n\nIt returns with the status it had before it was archived (for example Completed or On hold).`,
       false
     );
     if (!confirmed) return;
@@ -239,23 +239,13 @@ export default function AdminProjectDetailsPage() {
         throw new Error('Project ID is missing');
       }
 
-      let res = await fetch(`${getApiUrl()}/projects/${targetId}/restore`, {
+      // No fallback that forces 'active': that turned Completed projects back In Progress.
+      const res = await fetch(`${getApiUrl()}/projects/${targetId}/restore`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`
         }
       });
-
-      if (!res.ok) {
-        res = await fetch(`${getApiUrl()}/projects/${targetId}`, {
-          method: 'PATCH',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ status: 'active' })
-        });
-      }
 
       if (!res.ok) {
         let errText = 'Failed to restore project';
@@ -268,8 +258,9 @@ export default function AdminProjectDetailsPage() {
         throw new Error(errText);
       }
 
-      setProject((prev: any) => prev ? { ...prev, status: 'active' } : null);
-      notify('Success', `Project "${project.name}" has been restored to active status.`);
+      const restored = await res.json().catch(() => ({}));
+      setProject((prev: any) => prev ? { ...prev, status: restored.status || prev.status } : null);
+      notify('Success', restored.message || `Project "${project.name}" has been restored.`);
     } catch (err: any) {
       console.error('Failed to restore project:', err);
       notify('Error', err.message || 'Failed to restore project');

@@ -250,7 +250,9 @@ def get_management_report(
             wanted = status_str.lower()
             scope_name = status_scope if isinstance(status_scope, str) and status_scope in STATUS_SCOPES else None
             if scope_name in (None, "projects"):
-                all_projects = [p for p in all_projects if str(p.get("status") or "").lower() == wanted]
+                from core.project_status import canonical_project_status
+                wanted_status = canonical_project_status(status_str).lower()
+                all_projects = [p for p in all_projects if canonical_project_status(p.get("status")).lower() == wanted_status]
             if scope_name in (None, "orders"):
                 all_orders = [o for o in all_orders if str(o.get("status") or "").lower() == wanted]
             if scope_name in (None, "payroll"):

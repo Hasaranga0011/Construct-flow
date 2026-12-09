@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_CHOICES, canonicalProjectStatus, sameProjectStatus } from '@/utils/projectStatus';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { ModalViewport } from '../common/ModalViewport';
 import React, { useState, useEffect } from 'react';
@@ -14,7 +15,7 @@ export const EditProjectModal = ({ visible, onClose, project, onProjectUpdated }
   const [form, setForm] = useState({
     name: '',
     location: '',
-    status: 'active',
+    status: 'In Progress',
     total_budget: '0'
   });
   const [images, setImages] = useState<string[]>([]);
@@ -25,7 +26,7 @@ export const EditProjectModal = ({ visible, onClose, project, onProjectUpdated }
       setForm({
         name: project.name || '',
         location: project.location || '',
-        status: project.status || 'active',
+        status: canonicalProjectStatus(project.status || 'In Progress'),
         total_budget: (project.total_budget || 0).toString()
       });
       const initialImages = Array.isArray(project.images) && project.images.length > 0
@@ -141,7 +142,7 @@ export const EditProjectModal = ({ visible, onClose, project, onProjectUpdated }
             <View className="mb-4">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-semibold text-gray-700 mb-1">Status</Text>
               {/* Simplified dropdown/picker for web/native */}
-              <View className="flex-row flex-wrap gap-2">{['active', 'completed', 'on_hold'].map(option => <Pressable style={{ minHeight: 44, minWidth: 44 }} key={option} accessibilityRole="radio" accessibilityState={{ checked: form.status === option }} onPress={() => setForm({ ...form, status: option })} className={`px-4 py-3 border rounded-lg ${form.status === option ? 'bg-orange-50 border-orange-500' : 'border-gray-200'}`}><Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3}>{option.replace('_', ' ')}</Text></Pressable>)}</View>
+              <View className="flex-row flex-wrap gap-2">{PROJECT_STATUS_CHOICES.map(({ value: option, label }) => <Pressable style={{ minHeight: 44, minWidth: 44 }} key={option} accessibilityRole="radio" accessibilityState={{ checked: sameProjectStatus(form.status, option) }} onPress={() => setForm({ ...form, status: option })} className={`px-4 py-3 border rounded-lg ${sameProjectStatus(form.status, option) ? 'bg-orange-50 border-orange-500' : 'border-gray-200'}`}><Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3}>{label}</Text></Pressable>)}</View>
             </View>
 
             <View className="mb-6">

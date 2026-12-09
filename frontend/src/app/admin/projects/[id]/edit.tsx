@@ -1,3 +1,4 @@
+import { PROJECT_STATUS_CHOICES, sameProjectStatus } from '@/utils/projectStatus';
 import { withSiteManagerAvailability } from '@/lib/siteManagerAvailability';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { getApiUrl } from '../../../../lib/apiUrl';
@@ -248,15 +249,15 @@ export default function AdminProjectEditPage() {
             <View className="mb-8">
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-sm font-bold text-gray-600 mb-2">Status</Text>
               <View className="flex-row flex-wrap">
-                {['Planning', 'Active', 'Completed', 'On Hold', ...(String(formData.status || '').toLowerCase() === 'archived' ? ['Archived'] : [])].map(status => {
-                  const isSelected = String(formData.status || '').toLowerCase() === status.toLowerCase();
+                {[...PROJECT_STATUS_CHOICES, ...(sameProjectStatus(formData.status, 'Archived') ? [{ value: 'Archived', label: 'Archived' }] : [])].map(({ value: status, label }) => {
+                  const isSelected = sameProjectStatus(formData.status, status);
                   return (
                     <TouchableOpacity style={{ minHeight: 44, minWidth: 44 }}
                       key={status}
-                      onPress={() => setFormData({...formData, status: status.toLowerCase() === 'archived' ? 'archived' : status})}
-                      className={`px-4 py-2 rounded-full mr-2 mb-2 ${isSelected ? (status.toLowerCase() === 'archived' ? 'bg-amber-600' : 'bg-blue-600') : 'bg-gray-100'}`}
+                      onPress={() => setFormData({...formData, status})}
+                      className={`px-4 py-2 rounded-full mr-2 mb-2 ${isSelected ? (status === 'Archived' ? 'bg-amber-600' : 'bg-blue-600') : 'bg-gray-100'}`}
                     >
-                      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={isSelected ? 'text-white font-bold' : 'text-gray-600'}>{status}</Text>
+                      <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className={isSelected ? 'text-white font-bold' : 'text-gray-600'}>{label}</Text>
                     </TouchableOpacity>
                   );
                 })}

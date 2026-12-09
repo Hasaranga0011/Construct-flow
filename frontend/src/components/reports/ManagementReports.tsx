@@ -254,9 +254,9 @@ export default function ManagementReports({ kind }: { kind: Kind }) {
       exporting={exportBusy}
       statusOptions={
         kind === 'overview'
-          ? ['All', 'active', 'planning', 'on_hold', 'completed']
+          ? ['All', 'Planning', 'In Progress', 'On Hold', 'Completed']
           : kind === 'projects'
-          ? ['All', 'active', 'planning', 'on_hold', 'completed', 'cancelled']
+          ? ['All', 'Planning', 'In Progress', 'On Hold', 'Completed', 'Cancelled']
           : kind === 'materials'
           ? ['All', 'draft', 'pending', 'confirmed', 'pending delivery', 'delivered', 'received', 'rejected']
           : ['All', 'pending', 'paid', 'approved', 'rejected']
