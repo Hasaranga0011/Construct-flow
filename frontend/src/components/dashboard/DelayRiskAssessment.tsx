@@ -5,7 +5,7 @@ export function DelayRiskAssessment({ risk, compact = false }: { risk: any; comp
   const [expanded, setExpanded] = useState(!compact);
   const ml = risk.method === 'verified_ml';
   const value = typeof risk.delay_risk === 'number' && Number.isFinite(risk.delay_risk) ? risk.delay_risk : null;
-  const level = value === null ? risk.assessment_status === 'model_not_ready' ? 'Model not ready' : 'Insufficient data' : value >= 60 ? 'High' : value >= 30 ? 'Moderate' : 'Low';
+  const level = value === null ? risk.assessment_status === 'not_started' ? 'Not started' : risk.assessment_status === 'model_not_ready' ? 'Model not ready' : 'Insufficient data' : value >= 60 ? 'High' : value >= 30 ? 'Moderate' : 'Low';
   const color = value === null ? '#64748B' : value >= 60 ? '#DC2626' : value >= 30 ? '#C2410C' : '#15803D';
   return <View style={{ gap: 10, minWidth: 0 }} testID="delay-risk-assessment">
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>

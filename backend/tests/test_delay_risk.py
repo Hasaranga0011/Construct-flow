@@ -222,3 +222,16 @@ def test_cost_forecast_waits_for_ten_percent_completion_but_scores_real_overspen
     assert early['delay_risk'] is None and 'Too early' in early['components'][3]['reason']
     over=assessment(total_budget=100,spent_cost=110,completion_percentage=5)
     assert over['components'][3]['score']==pytest.approx(30)
+
+
+def test_project_that_has_not_started_gets_no_score():
+    today = date(2026, 12, 9)
+    milestones = [{'project_id': 'p', 'status': 'Pending', 'due_date': '2027-01-20', 'allocated_budget': 100, 'completion_percentage': 0}]
+    result = risk('p', 'Galle Demo House', milestones, [], start_date='2026-12-10', end_date='2027-05-27',
+                  completion_percentage=0, total_budget=17000000, spent_cost=0, as_of=today)
+    assert result['delay_risk'] is None and result['risk_level'] == 'Not started'
+    assert result['assessment_status'] == 'not_started' and 'starts on 2026-12-10' in result['recommendation']
+    assert result['missing_components'] == []
+    started = risk('p', 'Galle Demo House', milestones, [], start_date='2026-12-10', end_date='2027-05-27',
+                   completion_percentage=0, total_budget=17000000, spent_cost=0, as_of=date(2026, 12, 20))
+    assert started['delay_risk'] is not None and started['assessment_status'] != 'not_started'

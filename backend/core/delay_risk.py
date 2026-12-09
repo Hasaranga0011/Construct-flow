@@ -187,10 +187,16 @@ def compute_rule_based_delay_risk(project_id, project_name, milestones=None, pur
         # index is set to its maximum instead of being diluted by the other components.
         score = 98.0
         reasons.insert(0, f'Project is already delayed: planned finish passed {days_past_end} day(s) ago')
-    level = 'Insufficient data' if score is None else 'High' if score >= 60 else 'Moderate' if score >= 30 else 'Low'
-    missing = [r['label'] for r in components.values() if r['score'] is None]
+    not_started = bool(start and today < start)
+    if not_started:
+        # Work has not begun: nothing can be late yet, so no score is shown (a "5 / 100 Low" would
+        # look like a measured result). The index starts on the project start date.
+        score = None
+        reasons = [f'Work starts on {start.isoformat()}; delay risk is measured once work begins']
+    level = 'Not started' if not_started else 'Insufficient data' if score is None else 'High' if score >= 60 else 'Moderate' if score >= 30 else 'Low'
+    missing = [] if not_started else [r['label'] for r in components.values() if r['score'] is None]
     return {'project_id': project_id, 'project_name': project_name, 'delay_risk': score, 'risk_level': level,
-            'assessment_status': 'insufficient_data' if score is None else 'partial_data' if missing else 'assessed',
+            'assessment_status': 'not_started' if not_started else 'insufficient_data' if score is None else 'partial_data' if missing else 'assessed',
             'recommendation': '; '.join(reasons) if reasons else 'Insufficient data to assess delay risk',
             'components': list(components.values()), 'data_coverage': available_weight, 'missing_components': missing,
             'milestone_overdue_count': overdue, 'milestone_count': len(milestone_rows), 'milestones_due_count': due_count,
