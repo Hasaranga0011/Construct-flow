@@ -435,6 +435,16 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
       showError('Dates must be in YYYY-MM-DD format');
       return;
     }
+    if (endDate < startDate) {
+      showError('End date must be on or after the start date.');
+      return;
+    }
+    // A milestone cannot finish after the project: same rule as adding a milestone later.
+    const lateMilestone = milestones.find(m => m.title && isValidYMD(m.due_date) && (m.due_date > endDate || m.due_date < startDate));
+    if (lateMilestone) {
+      showError(`"${lateMilestone.title}" is due ${lateMilestone.due_date}, outside the project dates (${startDate} to ${endDate}). Move the end date or shorten the milestone durations.`);
+      return;
+    }
     if (boqNeedsConfirmation(boqData, boqConfirmed)) {
       showError('Review the BOQ check and tick "I have checked this BOQ" before creating the project.');
       return;

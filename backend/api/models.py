@@ -32,6 +32,14 @@ class ProjectCreate(ProjectBase):
     def valid_project(self):
         if not self.name.strip() or not self.location.strip() or self.end_date < self.start_date:
             raise ValueError("Project name, location and a chronological date range are required")
+        # Every milestone must fall inside the project dates (as when a milestone is added later).
+        start, end = self.start_date.isoformat(), self.end_date.isoformat()
+        for milestone in self.milestones or []:
+            due = str((milestone or {}).get("due_date") or "")[:10]
+            if due and (due < start or due > end):
+                title = str(milestone.get("title") or "A milestone")[:80]
+                raise ValueError(f"{title} is due {due}, outside the project dates ({start} to {end}). "
+                                 "Move the end date or shorten the milestone durations.")
         if self.boq_data:
             from core.project_boq import normalize_boq
             self.boq_data = normalize_boq(self.boq_data)
