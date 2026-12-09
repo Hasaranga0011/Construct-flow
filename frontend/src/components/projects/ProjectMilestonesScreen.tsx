@@ -37,11 +37,21 @@ export default function ProjectMilestonesScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const update = async (id: string, data: { status: string; completion_percentage: number; description?: string }) => {
+  // The result of "Mark Complete" is shown under that milestone, where the person is looking.
+  const [rowNotice, setRowNotice] = useState<{ id: string; message: string; tone: 'error' | 'success' } | null>(null);
+  const update = async (id: string, data: { status: string; completion_percentage: number; description?: string }, fromRow = false) => {
     if (busy) return;
-    setBusy(true); setError(''); setMessage('');
-    try { await api.projects.updateMilestone(projectId, id, data); setSelected(null); setMessage('Milestone progress saved.'); resource.retry(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Unable to save milestone progress.'); }
+    setBusy(true); setError(''); setMessage(''); setRowNotice(null);
+    try {
+      await api.projects.updateMilestone(projectId, id, data);
+      setSelected(null);
+      if (fromRow) setRowNotice({ id, message: 'Milestone marked complete.', tone: 'success' }); else setMessage('Milestone progress saved.');
+      resource.retry();
+    }
+    catch (e) {
+      const text = e instanceof Error ? e.message : 'Unable to save milestone progress.';
+      if (fromRow) setRowNotice({ id, message: text, tone: 'error' }); else setError(text);
+    }
     finally { setBusy(false); }
   };
   const saveProgress = () => {
@@ -56,8 +66,9 @@ export default function ProjectMilestonesScreen() {
       <InlineNotice message={message} tone="success" />{!selected && <InlineNotice message={error} />}
       {resource.loading && !resource.data ? <LoadingState message="Loading project milestones…" /> : resource.error ? <ErrorState message={resource.error} onRetry={resource.retry} /> : !resource.data?.milestones.length ? <Card><EmptyState title="No milestones created" message="Break this project into dated stages so the team can report progress." icon="flag-outline" action={<Button label="Create First Milestone" onPress={() => router.push(`${base}/milestones/create` as any)} />} /></Card> : <Card>
         <Text className="text-xl font-bold text-brand-text dark:text-white mb-6">Timeline tracking</Text>
-        {resource.data.milestones.map((row: any, index: number) => <MilestoneRow key={row.id} ms={row} isLast={index === resource.data!.milestones.length - 1} disabled={busy} onMarkComplete={id => void update(id, { status: 'Completed', completion_percentage: 100 })}>
-          <View className="mt-3 self-start"><Button label="Update progress" accessibilityLabel={`Update progress for ${row.title}`} variant="ghost" size="compact" disabled={busy} onPress={() => { setSelected(row); setStatus(row.status === 'Completed' ? 'Completed' : Number(row.completion_percentage) > 0 ? 'In Progress' : 'Pending'); setPercentage(String(row.completion_percentage ?? 0)); setDescription(row.description || ''); setError(''); }} /></View>
+        {resource.data.milestones.map((row: any, index: number) => <MilestoneRow key={row.id} ms={row} isLast={index === resource.data!.milestones.length - 1} disabled={busy} onMarkComplete={id => void update(id, { status: 'Completed', completion_percentage: 100 }, true)}>
+          {rowNotice && rowNotice.id === row.id && <View className="mt-3"><InlineNotice message={rowNotice.message} tone={rowNotice.tone} /></View>}
+          <View className="mt-3 self-start"><Button label="Update progress" accessibilityLabel={`Update progress for ${row.title}`} variant="ghost" size="compact" disabled={busy} onPress={() => { setRowNotice(null); setSelected(row); setStatus(row.status === 'Completed' ? 'Completed' : Number(row.completion_percentage) > 0 ? 'In Progress' : 'Pending'); setPercentage(String(row.completion_percentage ?? 0)); setDescription(row.description || ''); setError(''); }} /></View>
         </MilestoneRow>)}
       </Card>}
     </View></ScrollView>
