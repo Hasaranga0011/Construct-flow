@@ -32,15 +32,6 @@ const WORK_TEMPLATES = [
   'Site Safety Inspection',
 ];
 
-const FALLBACK_MATERIALS: { name: string; unit: string }[] = [
-  { name: 'Cement (50kg Bag)', unit: 'bags' },
-  { name: 'River Sand', unit: 'cubes' },
-  { name: 'Aggregate / Metal', unit: 'cubes' },
-  { name: 'Steel Rebar', unit: 'kg' },
-  { name: 'Concrete Blocks', unit: 'nos' },
-  { name: 'Clay Bricks', unit: 'nos' },
-];
-
 export default function CreateSiteReportPage() {
   const { width } = useWindowDimensions();
   const router = useRouter();
@@ -66,6 +57,9 @@ export default function CreateSiteReportPage() {
   // Enhanced context & materials used
   const [attendanceCount, setAttendanceCount] = useState<number | null>(null);
   const [duplicateExists, setDuplicateExists] = useState(false);
+  // Newest report date of the project: progress can be moved only by a report on or after it.
+  const [latestReportDate, setLatestReportDate] = useState<string | null>(null);
+  const lateReport = Boolean(latestReportDate && date < latestReportDate);
   const [projectMaterials, setProjectMaterials] = useState<ReportMaterial[]>([]);
   const [materialsUsed, setMaterialsUsed] = useState<MaterialUsedItem[]>([]);
   const [matModalOpen, setMatModalOpen] = useState(false);
@@ -79,7 +73,6 @@ export default function CreateSiteReportPage() {
   const [progressInput, setProgressInput] = useState<Record<string, string>>({});
   const stockMaterial = (id?: string) => projectMaterials.find(m => m.id && m.id === id);
   // Typing the exact name of a stock material links it, so the stock is still deducted.
-  const linkByName = (value: string) => projectMaterials.find(m => m.id && m.name.toLowerCase() === value.trim().toLowerCase());
 
   // Sri Lanka dates, so "Today" is correct before 5:30 AM as well.
   const todayIso = useMemo(() => colomboToday(), []);
@@ -126,14 +119,16 @@ export default function CreateSiteReportPage() {
         return;
       }
       try {
-        const [sitesRes, matRes, dupRes] = await Promise.all([
+        const [sitesRes, matRes, dupRes, latestRes] = await Promise.all([
           supabase.from('sites').select('id').eq('project_id', selectedProjectId),
           supabase.from('materials').select('id, name, unit, current_stock').eq('project_id', selectedProjectId).order('name'),
           supabase.from('site_reports').select('id').eq('project_id', selectedProjectId).eq('date', date).limit(1),
+          supabase.from('site_reports').select('date').eq('project_id', selectedProjectId).order('date', { ascending: false }).limit(1),
         ]);
         if (!active) return;
 
         setDuplicateExists(Boolean(dupRes.data && dupRes.data.length > 0));
+        setLatestReportDate(latestRes.data?.[0]?.date ? String(latestRes.data[0].date).slice(0, 10) : null);
 
         const seen = new Set<string>();
         const mergedMats: ReportMaterial[] = [];
@@ -142,11 +137,6 @@ export default function CreateSiteReportPage() {
           if (!n || seen.has(n.toLowerCase())) continue;
           seen.add(n.toLowerCase());
           mergedMats.push({ name: n, unit: m.unit || 'units', id: String(m.id), stock: Number(m.current_stock ?? 0) });
-        }
-        for (const f of FALLBACK_MATERIALS) {
-          if (seen.has(f.name.toLowerCase())) continue;
-          seen.add(f.name.toLowerCase());
-          mergedMats.push(f);
         }
         setProjectMaterials(mergedMats);
 
@@ -199,7 +189,8 @@ export default function CreateSiteReportPage() {
     return () => { active = false; };
   }, [selectedProjectId]);
 
-  const milestoneChanges = () => openMilestones
+  // A late report never sends progress (the database refuses it too); the inputs are hidden then.
+  const milestoneChanges = () => lateReport ? [] : openMilestones
     .filter(m => shownMilestoneIds.includes(m.id))
     .map(m => ({ m, raw: (progressInput[m.id] ?? '').trim() }))
     .filter(({ m, raw }) => raw !== '' && Number(raw) !== m.current);
@@ -211,6 +202,9 @@ export default function CreateSiteReportPage() {
     if (!validReportDate(date)) errs.date = 'Enter a valid date as YYYY-MM-DD';
     else if (date > colomboToday()) errs.date = 'Report date cannot be in the future';
     if (!validWorkerCount(workerCount)) errs.workerCount = 'Enter a whole number of workers, zero or more';
+    const emptyLine = workCompleted.split('\n').map(l => l.trim()).find(l => /^•?\s*[^:]{2,40}:$/.test(l));
+    if (!errs.workCompleted && emptyLine) errs.workCompleted = `Describe the work after "${emptyLine.replace(/^•\s*/, '')}"`;
+
     for (const { m, raw } of milestoneChanges()) {
       const value = Number(raw);
       if (!/^\d{1,3}$/.test(raw) || value > 100) { errs.milestones = `${m.title}: enter a whole percent from 0 to 100`; break; }
@@ -423,7 +417,14 @@ export default function CreateSiteReportPage() {
               <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500 mb-2">
                 Set how far each stage is complete at the end of today. The milestone and the project progress update when you submit. 100% marks the milestone completed.
               </Text>
-              {openMilestones.length === 0 ? (
+              {lateReport && (
+                <View className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-2">
+                  <Text maxFontSizeMultiplier={1.3} className="text-xs text-amber-800">
+                    Late report: a report for {latestReportDate} already exists. This report can record work, workers and materials, but progress can be updated only in the newest report.
+                  </Text>
+                </View>
+              )}
+              {lateReport ? null : openMilestones.length === 0 ? (
                 <Text className="text-xs text-gray-400 italic">No open milestones for this project.</Text>
               ) : (
                 <View className="gap-2">
@@ -603,8 +604,11 @@ export default function CreateSiteReportPage() {
               </Pressable>
             </View>
 
-            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Quick Select Material</Text>
-            <Text className="text-xs text-gray-500 mb-2">Materials with a stock figure come from this project&apos;s stock and are deducted from it when you submit the report.</Text>
+            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Select from project stock</Text>
+            <Text className="text-xs text-gray-500 mb-2">Only this project&apos;s stock can be used. The quantity is checked and deducted from stock when you submit the report. Small items bought with cash go in project expenses.</Text>
+            {projectMaterials.length === 0 && (
+              <Text className="text-xs text-amber-700 mb-3">No materials are in this project&apos;s stock yet. Stock is added when a delivery is received.</Text>
+            )}
             {/* Wrapped list with its own scroll, so long BOQ material lists stay reachable on web. */}
             <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 180 }} className="mb-3">
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -622,13 +626,12 @@ export default function CreateSiteReportPage() {
               </View>
             </ScrollView>
 
-            <Text className="text-xs font-bold text-gray-700 mb-1">Material Name</Text>
-            <TextInput
-              value={matName}
-              onChangeText={value => { setMatName(value); const linked = linkByName(value); setMatMaterialId(linked?.id); if (linked) setMatUnit(linked.unit); }}
-              placeholder="e.g. Cement (50kg Bag)"
-              className="border border-gray-200 rounded-xl p-3 bg-gray-50 mb-3 text-sm"
-            />
+            <Text className="text-xs font-bold text-gray-700 mb-1">Material</Text>
+            <View className="border border-gray-200 rounded-xl p-3 bg-gray-50 mb-3">
+              <Text className={`text-sm ${matMaterialId ? 'text-gray-800' : 'text-gray-400'}`}>
+                {stockMaterial(matMaterialId) ? `${stockMaterial(matMaterialId)!.name} · ${stockMaterial(matMaterialId)!.stock ?? 0} ${stockMaterial(matMaterialId)!.unit} in stock` : 'Select a material above'}
+              </Text>
+            </View>
 
             <View className="flex-row gap-3 mb-4">
               <View className="flex-1">
@@ -645,7 +648,8 @@ export default function CreateSiteReportPage() {
                 <Text className="text-xs font-bold text-gray-700 mb-1">Unit</Text>
                 <TextInput
                   value={matUnit}
-                  onChangeText={setMatUnit}
+                  editable={false}
+                  accessibilityLabel="Unit (from stock)"
                   placeholder="bags, cubes..."
                   className="border border-gray-200 rounded-xl p-3 bg-gray-50 text-sm"
                 />
@@ -655,12 +659,16 @@ export default function CreateSiteReportPage() {
             <Pressable
               onPress={() => {
                 const qtyNum = Number(matQty);
-                if (!matName.trim() || !Number.isFinite(qtyNum) || qtyNum <= 0) {
-                  notify('Invalid input', 'Enter a material name and quantity greater than zero.');
+                const linked = stockMaterial(matMaterialId);
+                if (!linked) {
+                  notify('Select a material', "Select the material from this project's stock.");
                   return;
                 }
-                const linked = stockMaterial(matMaterialId);
-                if (linked) {
+                if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+                  notify('Invalid input', 'Enter a quantity greater than zero.');
+                  return;
+                }
+                {
                   const alreadyAdded = materialsUsed.filter(m => m.material_id === linked.id).reduce((sum, m) => sum + m.qty, 0);
                   const available = (linked.stock ?? 0) - alreadyAdded;
                   if (qtyNum > available) {
@@ -668,9 +676,7 @@ export default function CreateSiteReportPage() {
                     return;
                   }
                 }
-                setMaterialsUsed(prev => [...prev, linked
-                  ? { name: linked.name, qty: qtyNum, unit: linked.unit, material_id: linked.id }
-                  : { name: matName.trim(), qty: qtyNum, unit: matUnit.trim() || 'units' }]);
+                setMaterialsUsed(prev => [...prev, { name: linked.name, qty: qtyNum, unit: linked.unit, material_id: linked.id! }]);
                 setMatMaterialId(undefined);
                 setMatName('');
                 setMatQty('');

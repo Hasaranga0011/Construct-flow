@@ -137,6 +137,13 @@ def create_site_report(payload: SiteReportCreate, current_user: dict = Depends(g
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
+        # Materials in a report are stock used on site, so each one must be picked from the project's stock
+        # (it is checked and deducted). Small items bought with cash belong in project expenses instead.
+        if any(not (m.material_id or "").strip() for m in (payload.materials_used or [])):
+            raise HTTPException(
+                status_code=422,
+                detail="Select each material used from this project's stock. Materials not in stock must be ordered and received first; small cash purchases go in project expenses.",
+            )
         uses_stock = any(m.material_id for m in (payload.materials_used or []))
         progress = [m.model_dump() for m in payload.milestone_progress or []]
         if progress:

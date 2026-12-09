@@ -56,11 +56,22 @@ def test_stock_material_goes_through_stock_function(monkeypatch):
     assert not [t for t, _ in client.inserts if t == "site_reports"]
 
 
-def test_free_text_material_is_only_logged(monkeypatch):
+def test_material_not_picked_from_stock_is_refused(monkeypatch):
+    # A typed name such as "Cement (50kg Bag)" is not the stock item, so it would skip the stock check.
     client = Client()
     monkeypatch.setattr(site_reports, "client_for_token", lambda _: client)
-    report = site_reports.create_site_report(payload([{"name": "Nails", "qty": 2}]), USER)
-    assert report["id"] == "r1" and not client.rpc_calls
+    for item in ({"name": "Cement (50kg Bag)", "qty": 50000, "unit": "bags"}, {"name": "Nails", "qty": 2, "material_id": "  "}):
+        with pytest.raises(HTTPException) as exc:
+            site_reports.create_site_report(payload([item]), USER)
+        assert exc.value.status_code == 422 and "from this project's stock" in exc.value.detail
+    assert not client.rpc_calls and not [t for t, _ in client.inserts if t == "site_reports"]
+
+
+def test_report_without_materials_is_still_saved(monkeypatch):
+    client = Client()
+    monkeypatch.setattr(site_reports, "client_for_token", lambda _: client)
+    report = site_reports.create_site_report(site_reports.SiteReportCreate(project_id="p1", date=TODAY, work_completed="Inspection day"), USER)
+    assert report["id"] == "r1"
 
 
 def test_not_enough_stock_is_a_clear_422(monkeypatch):
