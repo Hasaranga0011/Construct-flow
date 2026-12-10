@@ -1,4 +1,4 @@
-import { withSiteManagerAvailability } from '@/lib/siteManagerAvailability';
+import { withSiteManagerAvailability, withWorkerAvailability } from '@/lib/siteManagerAvailability';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { DateField } from '../common/DateField';
 import { getApiUrl } from '../../lib/apiUrl';
@@ -183,6 +183,7 @@ export const NewProjectModal = ({ visible, onClose, onSuccess }: NewProjectModal
         setSiteManagers(smData.data || []);
         withSiteManagerAvailability(smData.data || []).then(setSiteManagers);
         setAvailableWorkers(workerData.data || []);
+        withWorkerAvailability(workerData.data || []).then(setAvailableWorkers);
         setSuppliers(supplierData.data || []);
         setAdmins(adminData.data || []);
       } catch (err) {

@@ -1,5 +1,5 @@
 import { PROJECT_STATUS_CHOICES, sameProjectStatus } from '@/utils/projectStatus';
-import { withSiteManagerAvailability } from '@/lib/siteManagerAvailability';
+import { withSiteManagerAvailability, withWorkerAvailability } from '@/lib/siteManagerAvailability';
 import { cleanMoneyInput, groupMoneyInput } from '@/lib/amount';
 import { getApiUrl } from '../../../../lib/apiUrl';
 import React, { useEffect, useState } from 'react';
@@ -78,7 +78,7 @@ export default function AdminProjectEditPage() {
           setSiteManagers(smData.data);
           withSiteManagerAvailability(smData.data, String(id)).then(setSiteManagers);
         }
-        if (workerData.data) setAvailableWorkers(workerData.data);
+        if (workerData.data) { setAvailableWorkers(workerData.data); withWorkerAvailability(workerData.data, String(id)).then(setAvailableWorkers); }
         if (supplierData.data) setSuppliers(supplierData.data);
         if (adminData.data) setAdmins(adminData.data);
 

@@ -38,7 +38,7 @@ export const ProjectAssignmentDropdown = ({ label, users, selectedIds, multiple 
           return <Pressable style={{ minHeight: 44, minWidth: 44 }} key={user.id} disabled={blocked} accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: blocked }} onPress={() => toggleUser(user.id)} className={`min-h-[44px] flex-row items-center px-4 py-3 border-b border-gray-100 ${selected ? 'bg-orange-50' : ''} ${blocked ? 'opacity-60' : ''}`}>
           <View className="flex-1 min-w-0 pr-2">
             <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-gray-700">{user.full_name || user.email}</Text>
-            {!!user.unavailable_reason && <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500">{user.unavailable_reason} · one active project per site manager</Text>}
+            {!!user.unavailable_reason && <Text style={{ flexShrink: 1, minWidth: 0 }} maxFontSizeMultiplier={1.3} className="text-xs text-gray-500">{user.unavailable_reason}</Text>}
           </View>
           {selected && <Ionicons name="checkmark" size={18} color="#F97316" />}
         </Pressable>;
